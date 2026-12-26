@@ -89,3 +89,10 @@ Still assumed, not confirmed: distribution, and bundling of models and fonts.
   modes use formulas written there, the rest the editor's JS reference). Not checked against `frames/blend`. Missing:
   hue, saturation, color, luminosity, add, linear dodge, soft light, color dodge/burn, both dissolves.
 - Left: resolve step, layer transforms, masks, blur, glow, shadow, chroma key, transitions.
+
+### Resolve step and layer transforms (first part)
+- `resolve::template_at` renders `builtin-edit-transition` from the project file: all three reference frames match, apart
+  from one column of edge pixels in frame 0.
+- It covers only plain solid rectangles on a transparent background, position keys, `linear` and `cubic-inout`. It reads
+  the JSON directly, not through `mx-model`. `rects` draws up to 16 rectangles with rotation; resolve never sets rotation.
+- Next: read through `mx-model`; backgrounds, gradients, radius, circles; scale, rotation and opacity keys; other easings.
