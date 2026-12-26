@@ -75,3 +75,11 @@ tracking.
 Import both `motionforge.template` v2 and `mooxel.project` v1. Windows 10 22H2+ with a D3D12 GPU, one developer,
 faithful port first, MP4/WebM in and out, GIF and PNG sequence export. Font recapture skipped for now.
 Still assumed, not confirmed: distribution, and bundling of models and fonts.
+
+## Phase 2 progress (26 December 2026)
+- Done: `mx-render` crate with headless wgpu 31, solid-colour render and readback, max-channel comparison,
+  one golden test against `project/builtin-edit-transition@1.png`; CI installs Mesa Vulkan on Linux.
+- Verified in the sandbox: wgpu 31 builds on Rust 1.91 and renders on llvmpipe (Vulkan).
+- Not verified: the Windows (WARP) run and the CI change.
+- The golden test passes the colour in directly; it does not read it from a project.
+- Next: `mx-color` against `tests/golden/fixtures/colour.json`, then the resolve step and compositor.
