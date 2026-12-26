@@ -1,0 +1,80 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "keyframes-transform",
+ "name": "keyframes-transform",
+ "duration": 4,
+ "canvas": {
+  "ref": [
+   560,
+   315
+  ]
+ },
+ "bg": {
+  "mode": "solid",
+  "color": "#101218"
+ },
+ "layers": [
+  {
+   "type": "rectangle",
+   "name": "rectangle",
+   "box": {
+    "x": 0.35,
+    "y": 0.3,
+    "w": 0.3,
+    "h": 0.4
+   },
+   "style": {
+    "background": "linear-gradient(90deg,#ffd166,#ef476f)"
+   },
+   "keys": {
+    "rotation": [
+     [
+      0,
+      0,
+      "ease"
+     ],
+     [
+      4,
+      360,
+      "ease"
+     ]
+    ],
+    "scale": [
+     [
+      0,
+      50,
+      "ease-out"
+     ],
+     [
+      2,
+      150,
+      "ease-in"
+     ],
+     [
+      4,
+      80,
+      "ease"
+     ]
+    ],
+    "opacity": [
+     [
+      0,
+      0,
+      "linear"
+     ],
+     [
+      1,
+      100,
+      "linear"
+     ],
+     [
+      4,
+      40,
+      "linear"
+     ]
+    ]
+   }
+  }
+ ]
+}

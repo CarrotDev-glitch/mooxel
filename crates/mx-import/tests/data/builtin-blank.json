@@ -1,0 +1,21 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "blank",
+ "name": "Blank White",
+ "duration": 6,
+ "autoplay": false,
+ "canvas": {
+  "ratio": null,
+  "ref": [
+   560,
+   315
+  ]
+ },
+ "bg": {
+  "mode": "solid",
+  "color": "#FFFFFF"
+ },
+ "expand": [],
+ "layers": []
+}

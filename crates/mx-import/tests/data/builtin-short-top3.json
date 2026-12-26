@@ -1,0 +1,651 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "short-top3",
+ "name": "Top 3 List",
+ "duration": 8,
+ "autoplay": false,
+ "canvas": {
+  "ratio": "9:16 — 1080×1920",
+  "ref": [
+   220,
+   391
+  ]
+ },
+ "bg": {
+  "mode": "gradient",
+  "angle": 180,
+  "stops": [
+   {
+    "color": "#101828",
+    "pos": 0
+   },
+   {
+    "color": "#26357A",
+    "pos": 100
+   }
+  ]
+ },
+ "expand": [],
+ "layers": [
+  {
+   "type": "text",
+   "name": "Title",
+   "box": {
+    "x": 0.08,
+    "y": 0.09,
+    "w": 0.84
+   },
+   "style": {
+    "fontWeight": "900",
+    "textAlign": "left",
+    "color": "#FFFFFF",
+    "lineHeight": "1.1"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      8,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      0,
+      12,
+      "cubic-out"
+     ],
+     [
+      0.7,
+      9,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      0,
+      0,
+      "linear"
+     ],
+     [
+      0.6,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "3 TIPS TO GROW FASTER",
+   "fs": 22
+  },
+  {
+   "type": "rectangle",
+   "name": "Title accent",
+   "box": {
+    "x": 0.08,
+    "y": 0.245,
+    "w": 0.24,
+    "h": 0.01
+   },
+   "style": {
+    "borderRadius": "4px",
+    "background": "#FFD60A",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "width": [
+     [
+      0.6,
+      0,
+      "cubic-out"
+     ],
+     [
+      1.1,
+      24,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "Card 1",
+   "box": {
+    "x": 0.08,
+    "y": 0.31,
+    "w": 0.84,
+    "h": 0.12
+   },
+   "style": {
+    "borderRadius": "16px",
+    "background": "rgba(255,255,255,0.08)",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "posX": [
+     [
+      1.2,
+      18,
+      "cubic-out"
+     ],
+     [
+      1.7999999999999998,
+      8,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      0,
+      31,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      1.2,
+      0,
+      "linear"
+     ],
+     [
+      1.6,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "circle",
+   "name": "Badge 1",
+   "box": {
+    "x": 0.12,
+    "y": 0.3334,
+    "w": 0.14,
+    "h": 0.0802
+   },
+   "style": {
+    "borderRadius": "50%",
+    "background": "#FF2E63",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "scale": [
+     [
+      1.4,
+      20,
+      "back-out"
+     ],
+     [
+      2,
+      100,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      1.4,
+      0,
+      "linear"
+     ],
+     [
+      1.7,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "text",
+   "name": "Number 1",
+   "box": {
+    "x": 0.12,
+    "y": 0.3468,
+    "w": 0.14
+   },
+   "style": {
+    "fontWeight": "900",
+    "textAlign": "center",
+    "color": "#0B0B12",
+    "lineHeight": "1.1"
+   },
+   "keys": {
+    "opacity": [
+     [
+      1.5,
+      0,
+      "linear"
+     ],
+     [
+      1.7999999999999998,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "1",
+   "fs": 15
+  },
+  {
+   "type": "text",
+   "name": "Tip 1",
+   "box": {
+    "x": 0.31,
+    "y": 0.344,
+    "w": 0.58
+   },
+   "style": {
+    "fontWeight": "700",
+    "textAlign": "left",
+    "color": "#FFFFFF",
+    "lineHeight": "1.25"
+   },
+   "keys": {
+    "posX": [
+     [
+      1.3,
+      37,
+      "cubic-out"
+     ],
+     [
+      1.9,
+      31,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      0,
+      34.4,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      1.3,
+      0,
+      "linear"
+     ],
+     [
+      1.7,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Hook in 3 seconds",
+   "fs": 13
+  },
+  {
+   "type": "rectangle",
+   "name": "Card 2",
+   "box": {
+    "x": 0.08,
+    "y": 0.47,
+    "w": 0.84,
+    "h": 0.12
+   },
+   "style": {
+    "borderRadius": "16px",
+    "background": "rgba(255,255,255,0.08)",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "posX": [
+     [
+      2.6,
+      18,
+      "cubic-out"
+     ],
+     [
+      3.2,
+      8,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      0,
+      47,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      2.6,
+      0,
+      "linear"
+     ],
+     [
+      3,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "circle",
+   "name": "Badge 2",
+   "box": {
+    "x": 0.12,
+    "y": 0.49339999999999995,
+    "w": 0.14,
+    "h": 0.0802
+   },
+   "style": {
+    "borderRadius": "50%",
+    "background": "#08D9D6",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "scale": [
+     [
+      2.8000000000000003,
+      20,
+      "back-out"
+     ],
+     [
+      3.4000000000000004,
+      100,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      2.8000000000000003,
+      0,
+      "linear"
+     ],
+     [
+      3.1,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "text",
+   "name": "Number 2",
+   "box": {
+    "x": 0.12,
+    "y": 0.5067999999999999,
+    "w": 0.14
+   },
+   "style": {
+    "fontWeight": "900",
+    "textAlign": "center",
+    "color": "#0B0B12",
+    "lineHeight": "1.1"
+   },
+   "keys": {
+    "opacity": [
+     [
+      2.9,
+      0,
+      "linear"
+     ],
+     [
+      3.2,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "2",
+   "fs": 15
+  },
+  {
+   "type": "text",
+   "name": "Tip 2",
+   "box": {
+    "x": 0.31,
+    "y": 0.504,
+    "w": 0.58
+   },
+   "style": {
+    "fontWeight": "700",
+    "textAlign": "left",
+    "color": "#FFFFFF",
+    "lineHeight": "1.25"
+   },
+   "keys": {
+    "posX": [
+     [
+      2.7,
+      37,
+      "cubic-out"
+     ],
+     [
+      3.3,
+      31,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      0,
+      50.4,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      2.7,
+      0,
+      "linear"
+     ],
+     [
+      3.1,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Post every day",
+   "fs": 13
+  },
+  {
+   "type": "rectangle",
+   "name": "Card 3",
+   "box": {
+    "x": 0.08,
+    "y": 0.63,
+    "w": 0.84,
+    "h": 0.12
+   },
+   "style": {
+    "borderRadius": "16px",
+    "background": "rgba(255,255,255,0.08)",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "posX": [
+     [
+      4,
+      18,
+      "cubic-out"
+     ],
+     [
+      4.6,
+      8,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      0,
+      63,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      4,
+      0,
+      "linear"
+     ],
+     [
+      4.4,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "circle",
+   "name": "Badge 3",
+   "box": {
+    "x": 0.12,
+    "y": 0.6534,
+    "w": 0.14,
+    "h": 0.0802
+   },
+   "style": {
+    "borderRadius": "50%",
+    "background": "#FFD60A",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "scale": [
+     [
+      4.2,
+      20,
+      "back-out"
+     ],
+     [
+      4.8,
+      100,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      4.2,
+      0,
+      "linear"
+     ],
+     [
+      4.5,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "text",
+   "name": "Number 3",
+   "box": {
+    "x": 0.12,
+    "y": 0.6668000000000001,
+    "w": 0.14
+   },
+   "style": {
+    "fontWeight": "900",
+    "textAlign": "center",
+    "color": "#0B0B12",
+    "lineHeight": "1.1"
+   },
+   "keys": {
+    "opacity": [
+     [
+      4.3,
+      0,
+      "linear"
+     ],
+     [
+      4.6,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "3",
+   "fs": 15
+  },
+  {
+   "type": "text",
+   "name": "Tip 3",
+   "box": {
+    "x": 0.31,
+    "y": 0.664,
+    "w": 0.58
+   },
+   "style": {
+    "fontWeight": "700",
+    "textAlign": "left",
+    "color": "#FFFFFF",
+    "lineHeight": "1.25"
+   },
+   "keys": {
+    "posX": [
+     [
+      4.1,
+      37,
+      "cubic-out"
+     ],
+     [
+      4.7,
+      31,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      0,
+      66.4,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      4.1,
+      0,
+      "linear"
+     ],
+     [
+      4.5,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "End with a question",
+   "fs": 13
+  },
+  {
+   "type": "text",
+   "name": "Footer",
+   "box": {
+    "x": 0.08,
+    "y": 0.86,
+    "w": 0.84
+   },
+   "style": {
+    "fontWeight": "600",
+    "textAlign": "center",
+    "color": "rgba(255,255,255,0.65)"
+   },
+   "keys": {
+    "opacity": [
+     [
+      5.5,
+      0,
+      "linear"
+     ],
+     [
+      6.2,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Save this for later",
+   "fs": 12
+  }
+ ]
+}

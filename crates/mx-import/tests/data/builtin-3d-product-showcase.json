@@ -1,0 +1,888 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "3d-product-showcase",
+ "name": "3D Product Showcase · Orbit Cam",
+ "duration": 8,
+ "autoplay": false,
+ "canvas": {
+  "ratio": "16:9 — 1920×1080",
+  "ref": [
+   560,
+   315
+  ]
+ },
+ "bg": {
+  "mode": "gradient",
+  "angle": 160,
+  "stops": [
+   {
+    "color": "#090B16",
+    "pos": 0
+   },
+   {
+    "color": "#1A1B3A",
+    "pos": 60
+   },
+   {
+    "color": "#2B1250",
+    "pos": 100
+   }
+  ]
+ },
+ "expand": [],
+ "layers": [
+  {
+   "type": "model3d",
+   "name": "Hero camera",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:cyaw": [
+     [
+      0,
+      -24,
+      "cubic-inout"
+     ],
+     [
+      8,
+      22,
+      "linear"
+     ]
+    ],
+    "m3:cpitch": [
+     [
+      0,
+      22,
+      "cubic-out"
+     ],
+     [
+      2.2,
+      13,
+      "linear"
+     ]
+    ],
+    "m3:cdist": [
+     [
+      0,
+      13.5,
+      "cubic-out"
+     ],
+     [
+      2.2,
+      9.4,
+      "cubic-inout"
+     ],
+     [
+      8,
+      8.4,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "cam",
+    "p": {
+     "cyaw": -24,
+     "cpitch": 20,
+     "cdist": 13.5,
+     "cfov": 38,
+     "ctx": 0,
+     "cty": 1.2,
+     "ctz": 0,
+     "croll": 0
+    }
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Key light",
+   "box": {},
+   "style": {},
+   "keys": {},
+   "m3": {
+    "kind": "light",
+    "p": {
+     "lx": 4,
+     "ly": 7,
+     "lz": 4,
+     "lint": 75,
+     "lsh": 1,
+     "lcol": "#FFFFFF"
+    },
+    "light": "dir"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Rim light · magenta",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:lx": [
+     [
+      0,
+      -4,
+      "cubic-inout"
+     ],
+     [
+      8,
+      1.5,
+      "linear"
+     ]
+    ],
+    "m3:lint": [
+     [
+      0,
+      0,
+      "quad-out"
+     ],
+     [
+      1.2,
+      160,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "light",
+    "p": {
+     "lx": -3.5,
+     "ly": 3.2,
+     "lz": -3,
+     "lint": 160,
+     "lsh": 0,
+     "lcol": "#FF3DF0"
+    },
+    "light": "point"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Rim light · cyan",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:lx": [
+     [
+      0,
+      8,
+      "cubic-inout"
+     ],
+     [
+      8,
+      3,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "light",
+    "p": {
+     "lx": 7,
+     "ly": 3,
+     "lz": -2.5,
+     "lint": 150,
+     "lsh": 0,
+     "lcol": "#3DD6FF"
+    },
+    "light": "point"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Podium",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:sx": [
+     [
+      0.1,
+      1,
+      "cubic-out"
+     ],
+     [
+      0.9,
+      240,
+      "linear"
+     ]
+    ],
+    "m3:sz": [
+     [
+      0.1,
+      1,
+      "cubic-out"
+     ],
+     [
+      0.9,
+      240,
+      "linear"
+     ]
+    ],
+    "m3:opa": [
+     [
+      0,
+      0,
+      "linear"
+     ],
+     [
+      0.6,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": 1.7,
+     "py": 0.09,
+     "pz": 0,
+     "sx": 240,
+     "sy": 11,
+     "sz": 240,
+     "metal": 35,
+     "rough": 30,
+     "clear": 70,
+     "color": "#151933"
+    },
+    "shape": "cylinder"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Glow ring",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:opa": [
+     [
+      0.5,
+      0,
+      "linear"
+     ],
+     [
+      1.1,
+      100,
+      "linear"
+     ]
+    ],
+    "m3:emis": [
+     [
+      1.1,
+      170,
+      "sine-inout"
+     ],
+     [
+      3,
+      260,
+      "sine-inout"
+     ],
+     [
+      5,
+      170,
+      "sine-inout"
+     ],
+     [
+      7,
+      260,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": 1.7,
+     "py": 0.2,
+     "pz": 0,
+     "rx": -90,
+     "sx": 170,
+     "sy": 170,
+     "sz": 100,
+     "metal": 0,
+     "rough": 50,
+     "emis": 170,
+     "color": "#08D9D6"
+    },
+    "shape": "ring"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Hero object (swap for your own .glb)",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:py": [
+     [
+      0.25,
+      3.8,
+      "back-out"
+     ],
+     [
+      1.5,
+      1.9,
+      "sine-inout"
+     ],
+     [
+      3.8,
+      2.1,
+      "sine-inout"
+     ],
+     [
+      6,
+      1.9,
+      "sine-inout"
+     ],
+     [
+      8,
+      2.1,
+      "linear"
+     ]
+    ],
+    "m3:sx": [
+     [
+      0.25,
+      40,
+      "back-out"
+     ],
+     [
+      1.3,
+      150,
+      "linear"
+     ]
+    ],
+    "m3:sy": [
+     [
+      0.25,
+      40,
+      "back-out"
+     ],
+     [
+      1.3,
+      150,
+      "linear"
+     ]
+    ],
+    "m3:sz": [
+     [
+      0.25,
+      40,
+      "back-out"
+     ],
+     [
+      1.3,
+      150,
+      "linear"
+     ]
+    ],
+    "m3:opa": [
+     [
+      0.25,
+      0,
+      "linear"
+     ],
+     [
+      0.8,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": 1.7,
+     "py": 1.9,
+     "pz": 0,
+     "sx": 150,
+     "sy": 150,
+     "sz": 150,
+     "spin": 34,
+     "metal": 100,
+     "rough": 20,
+     "emis": 0,
+     "clear": 50,
+     "color": "#F2C14E",
+     "mat": "gold"
+    },
+    "shape": "knot"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Orbiter · sphere",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:py": [
+     [
+      1.4,
+      2.9,
+      "sine-inout"
+     ],
+     [
+      3.6,
+      3.3,
+      "sine-inout"
+     ],
+     [
+      5.8,
+      2.9,
+      "sine-inout"
+     ],
+     [
+      8,
+      3.3,
+      "linear"
+     ]
+    ],
+    "m3:opa": [
+     [
+      1.4,
+      0,
+      "linear"
+     ],
+     [
+      2,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": 3.5,
+     "py": 2.9,
+     "pz": -0.6,
+     "sx": 20,
+     "sy": 20,
+     "sz": 20,
+     "metal": 10,
+     "rough": 35,
+     "emis": 130,
+     "color": "#FF2E63"
+    },
+    "shape": "sphere"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Orbiter · octahedron",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:opa": [
+     [
+      1.6,
+      0,
+      "linear"
+     ],
+     [
+      2.2,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": 0.1,
+     "py": 3.3,
+     "pz": 0.8,
+     "sx": 26,
+     "sy": 26,
+     "sz": 26,
+     "spin": 90,
+     "metal": 20,
+     "rough": 30,
+     "emis": 150,
+     "color": "#08D9D6"
+    },
+    "shape": "octa"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Orbiter · icosahedron",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:py": [
+     [
+      1.8,
+      0.95,
+      "sine-inout"
+     ],
+     [
+      4,
+      1.3,
+      "sine-inout"
+     ],
+     [
+      6.2,
+      0.95,
+      "sine-inout"
+     ],
+     [
+      8,
+      1.3,
+      "linear"
+     ]
+    ],
+    "m3:opa": [
+     [
+      1.8,
+      0,
+      "linear"
+     ],
+     [
+      2.4,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": 3.2,
+     "py": 0.95,
+     "pz": 1.5,
+     "sx": 22,
+     "sy": 22,
+     "sz": 22,
+     "spin": -70,
+     "metal": 20,
+     "rough": 30,
+     "emis": 120,
+     "color": "#FFD60A"
+    },
+    "shape": "ico"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Orbiter · dodecahedron",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:opa": [
+     [
+      2,
+      0,
+      "linear"
+     ],
+     [
+      2.6,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": 0.4,
+     "py": 1,
+     "pz": -1.6,
+     "sx": 18,
+     "sy": 18,
+     "sz": 18,
+     "spin": 60,
+     "metal": 20,
+     "rough": 30,
+     "emis": 120,
+     "color": "#7B5CFF"
+    },
+    "shape": "dodeca"
+   }
+  },
+  {
+   "type": "text",
+   "name": "Eyebrow",
+   "box": {
+    "x": 0.07,
+    "y": 0.17,
+    "w": 0.5
+   },
+   "style": {
+    "fontWeight": "700",
+    "textAlign": "left",
+    "color": "#08D9D6",
+    "letterSpacing": "0.28em"
+   },
+   "keys": {
+    "posX": [
+     [
+      0.7,
+      2,
+      "cubic-out"
+     ],
+     [
+      1.3,
+      7,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      0,
+      17,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      0.7,
+      0,
+      "linear"
+     ],
+     [
+      1.2,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "NEW DROP · AVAILABLE NOW",
+   "fs": 10
+  },
+  {
+   "type": "text",
+   "name": "Product name",
+   "box": {
+    "x": 0.07,
+    "y": 0.24,
+    "w": 0.58
+   },
+   "style": {
+    "fontWeight": "900",
+    "textAlign": "left",
+    "color": "#FFFFFF",
+    "letterSpacing": "0.01em",
+    "lineHeight": "1.1"
+   },
+   "keys": {
+    "posX": [
+     [
+      0.9,
+      2,
+      "cubic-out"
+     ],
+     [
+      1.6,
+      7,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      0,
+      24,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      0.9,
+      0,
+      "linear"
+     ],
+     [
+      1.5,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "YOUR PRODUCT",
+   "fs": 34
+  },
+  {
+   "type": "text",
+   "name": "Tagline",
+   "box": {
+    "x": 0.07,
+    "y": 0.4,
+    "w": 0.42
+   },
+   "style": {
+    "fontWeight": "500",
+    "textAlign": "left",
+    "color": "rgba(255,255,255,0.78)",
+    "lineHeight": "1.35"
+   },
+   "keys": {
+    "opacity": [
+     [
+      1.6,
+      0,
+      "linear"
+     ],
+     [
+      2.2,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Designed to turn heads. Built to last.",
+   "fs": 12
+  },
+  {
+   "type": "rectangle",
+   "name": "Accent line",
+   "box": {
+    "x": 0.07,
+    "y": 0.55,
+    "w": 0.22,
+    "h": 0.006
+   },
+   "style": {
+    "borderRadius": "3px",
+    "background": "#FF2E63",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "width": [
+     [
+      1.6,
+      0,
+      "cubic-out"
+     ],
+     [
+      2.3,
+      22,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "button",
+   "name": "Shop button",
+   "box": {
+    "x": 0.07,
+    "y": 0.62,
+    "w": 0.2
+   },
+   "style": {},
+   "keys": {
+    "scale": [
+     [
+      2.4,
+      60,
+      "back-out"
+     ],
+     [
+      3,
+      100,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      2.4,
+      0,
+      "linear"
+     ],
+     [
+      2.8,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Shop now"
+  },
+  {
+   "type": "text",
+   "name": "Price",
+   "box": {
+    "x": 0.3,
+    "y": 0.635,
+    "w": 0.2
+   },
+   "style": {
+    "fontWeight": "800",
+    "textAlign": "left",
+    "color": "#FFD60A"
+   },
+   "keys": {
+    "opacity": [
+     [
+      2.8,
+      0,
+      "linear"
+     ],
+     [
+      3.3,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "$129",
+   "fs": 22
+  },
+  {
+   "type": "text",
+   "name": "Creator handle",
+   "box": {
+    "x": 0.07,
+    "y": 0.91,
+    "w": 0.4
+   },
+   "style": {
+    "fontWeight": "500",
+    "textAlign": "left",
+    "color": "rgba(255,255,255,0.5)",
+    "letterSpacing": "0.1em"
+   },
+   "keys": {
+    "opacity": [
+     [
+      3.2,
+      0,
+      "linear"
+     ],
+     [
+      3.8,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "@yourchannel",
+   "fs": 9
+  }
+ ],
+ "world": {
+  "gop": 60,
+  "az": 30,
+  "el": 48,
+  "sun": 80,
+  "hemi": 35,
+  "ibl": 110,
+  "expo": 105,
+  "vig": 18,
+  "sh": 1,
+  "keep": 1,
+  "grid": 0,
+  "bloom": 22,
+  "bloomr": 40,
+  "bloomt": 62,
+  "sat": 108,
+  "con": 104,
+  "bg": "transparent",
+  "ground": "shadow",
+  "envp": "neon",
+  "order": "behind",
+  "q": "sharp",
+  "active": "Hero camera"
+ }
+}

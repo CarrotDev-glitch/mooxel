@@ -1,0 +1,289 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "keyframes-easing",
+ "name": "keyframes-easing",
+ "duration": 4,
+ "canvas": {
+  "ref": [
+   560,
+   315
+  ]
+ },
+ "bg": {
+  "mode": "solid",
+  "color": "#101218"
+ },
+ "layers": [
+  {
+   "type": "rectangle",
+   "name": "linear",
+   "box": {
+    "x": 0.02,
+    "y": 0.02,
+    "w": 0.06,
+    "h": 0.07
+   },
+   "style": {
+    "background": "#7ba0ff"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      5,
+      "linear"
+     ],
+     [
+      4,
+      85,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "ease",
+   "box": {
+    "x": 0.02,
+    "y": 0.117,
+    "w": 0.06,
+    "h": 0.07
+   },
+   "style": {
+    "background": "#7ba0ff"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      5,
+      "ease"
+     ],
+     [
+      4,
+      85,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "ease-in",
+   "box": {
+    "x": 0.02,
+    "y": 0.214,
+    "w": 0.06,
+    "h": 0.07
+   },
+   "style": {
+    "background": "#7ba0ff"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      5,
+      "ease-in"
+     ],
+     [
+      4,
+      85,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "ease-out",
+   "box": {
+    "x": 0.02,
+    "y": 0.31100000000000005,
+    "w": 0.06,
+    "h": 0.07
+   },
+   "style": {
+    "background": "#7ba0ff"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      5,
+      "ease-out"
+     ],
+     [
+      4,
+      85,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "expo-out",
+   "box": {
+    "x": 0.02,
+    "y": 0.40800000000000003,
+    "w": 0.06,
+    "h": 0.07
+   },
+   "style": {
+    "background": "#7ba0ff"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      5,
+      "expo-out"
+     ],
+     [
+      4,
+      85,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "back-out",
+   "box": {
+    "x": 0.02,
+    "y": 0.505,
+    "w": 0.06,
+    "h": 0.07
+   },
+   "style": {
+    "background": "#7ba0ff"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      5,
+      "back-out"
+     ],
+     [
+      4,
+      85,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "bounce",
+   "box": {
+    "x": 0.02,
+    "y": 0.6020000000000001,
+    "w": 0.06,
+    "h": 0.07
+   },
+   "style": {
+    "background": "#7ba0ff"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      5,
+      "bounce"
+     ],
+     [
+      4,
+      85,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "elastic",
+   "box": {
+    "x": 0.02,
+    "y": 0.6990000000000001,
+    "w": 0.06,
+    "h": 0.07
+   },
+   "style": {
+    "background": "#7ba0ff"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      5,
+      "elastic"
+     ],
+     [
+      4,
+      85,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "cubic-in",
+   "box": {
+    "x": 0.02,
+    "y": 0.796,
+    "w": 0.06,
+    "h": 0.07
+   },
+   "style": {
+    "background": "#7ba0ff"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      5,
+      "cubic-in"
+     ],
+     [
+      4,
+      85,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "sine-inout",
+   "box": {
+    "x": 0.02,
+    "y": 0.893,
+    "w": 0.06,
+    "h": 0.07
+   },
+   "style": {
+    "background": "#7ba0ff"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      5,
+      "sine-inout"
+     ],
+     [
+      4,
+      85,
+      "linear"
+     ]
+    ]
+   }
+  }
+ ]
+}

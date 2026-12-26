@@ -1,0 +1,38 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "path-shape",
+ "name": "path-shape",
+ "duration": 4,
+ "canvas": {
+  "ref": [
+   560,
+   315
+  ]
+ },
+ "bg": {
+  "mode": "solid",
+  "color": "#101218"
+ },
+ "layers": [
+  {
+   "type": "rectangle",
+   "name": "rectangle",
+   "box": {
+    "x": 0.25,
+    "y": 0.15,
+    "w": 0.5,
+    "h": 0.7
+   },
+   "path": "M50 0 L61 35 L98 35 L68 57 L79 91 L50 70 L21 91 L32 57 L2 35 L39 35 Z",
+   "stroke": {
+    "style": "dashed",
+    "width": 4,
+    "color": "#ffffff"
+   },
+   "style": {
+    "background": "#c15a63"
+   }
+  }
+ ]
+}

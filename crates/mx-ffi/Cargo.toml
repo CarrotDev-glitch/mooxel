@@ -1,0 +1,13 @@
+[package]
+name = "mx-ffi"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+mx-model = { path = "../mx-model" }
+mx-import = { path = "../mx-import" }
+
+[lib]
+crate-type = ["rlib", "staticlib", "cdylib"]

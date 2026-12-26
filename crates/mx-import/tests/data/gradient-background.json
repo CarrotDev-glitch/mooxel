@@ -1,0 +1,46 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "gradient-background",
+ "name": "gradient-background",
+ "duration": 4,
+ "canvas": {
+  "ref": [
+   560,
+   315
+  ]
+ },
+ "bg": {
+  "mode": "gradient",
+  "angle": 135,
+  "stops": [
+   {
+    "color": "#0f2027",
+    "pos": 0
+   },
+   {
+    "color": "#2c5364",
+    "pos": 55
+   },
+   {
+    "color": "#ff7a59",
+    "pos": 100
+   }
+  ]
+ },
+ "layers": [
+  {
+   "type": "circle",
+   "name": "circle",
+   "box": {
+    "x": 0.3,
+    "y": 0.2,
+    "w": 0.4,
+    "h": 0.6
+   },
+   "style": {
+    "background": "rgba(255,255,255,0.5)"
+   }
+  }
+ ]
+}

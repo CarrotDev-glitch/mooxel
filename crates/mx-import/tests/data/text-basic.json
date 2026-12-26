@@ -1,0 +1,89 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "text-basic",
+ "name": "text-basic",
+ "duration": 4,
+ "canvas": {
+  "ref": [
+   560,
+   315
+  ]
+ },
+ "bg": {
+  "mode": "solid",
+  "color": "#101218"
+ },
+ "layers": [
+  {
+   "type": "text",
+   "name": "text",
+   "box": {
+    "x": 0.05,
+    "y": 0.05,
+    "w": 0.9,
+    "h": 0.2
+   },
+   "text": "Headline 800 \u2014 AV fi ffl",
+   "fs": 38,
+   "style": {
+    "color": "#ffffff",
+    "textAlign": "center",
+    "fontWeight": "800"
+   }
+  },
+  {
+   "type": "text",
+   "name": "text",
+   "box": {
+    "x": 0.05,
+    "y": 0.28,
+    "w": 0.9,
+    "h": 0.16
+   },
+   "text": "Italic tracked text",
+   "fs": 24,
+   "style": {
+    "color": "#ffffff",
+    "textAlign": "center",
+    "fontStyle": "italic",
+    "letterSpacing": "0.2em"
+   }
+  },
+  {
+   "type": "text",
+   "name": "text",
+   "box": {
+    "x": 0.05,
+    "y": 0.47,
+    "w": 0.9,
+    "h": 0.16
+   },
+   "text": "uppercase shadow",
+   "fs": 28,
+   "style": {
+    "color": "#ffffff",
+    "textAlign": "center",
+    "textTransform": "uppercase",
+    "textShadow": "3px 4px 6px #ff4d6d"
+   }
+  },
+  {
+   "type": "text",
+   "name": "text",
+   "box": {
+    "x": 0.2,
+    "y": 0.66,
+    "w": 0.6,
+    "h": 0.3
+   },
+   "text": "Two lines of centred text that must wrap the same way",
+   "fs": 20,
+   "style": {
+    "color": "#ffffff",
+    "textAlign": "center",
+    "lineHeight": "1.4"
+   }
+  }
+ ]
+}

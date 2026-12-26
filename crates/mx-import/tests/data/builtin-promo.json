@@ -1,0 +1,78 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "promo",
+ "name": "Product Promo",
+ "duration": 6,
+ "autoplay": false,
+ "canvas": {
+  "ratio": null,
+  "ref": [
+   560,
+   315
+  ]
+ },
+ "bg": {
+  "mode": "gradient",
+  "angle": 135,
+  "stops": [
+   {
+    "color": "#2D6FFF",
+    "pos": 0
+   },
+   {
+    "color": "#7B5CFF",
+    "pos": 55
+   },
+   {
+    "color": "#FF4D6D",
+    "pos": 100
+   }
+  ]
+ },
+ "expand": [],
+ "layers": [
+  {
+   "type": "text",
+   "name": "Headline",
+   "box": {
+    "x": 0.08,
+    "y": 0.26,
+    "w": 0.84
+   },
+   "style": {
+    "fontWeight": "800"
+   },
+   "keys": {},
+   "text": "New Arrival",
+   "fs": 34
+  },
+  {
+   "type": "text",
+   "name": "Offer",
+   "box": {
+    "x": 0.08,
+    "y": 0.5,
+    "w": 0.84
+   },
+   "style": {
+    "fontWeight": "500",
+    "color": "rgba(255,255,255,0.85)"
+   },
+   "keys": {},
+   "text": "Save 30% this week only",
+   "fs": 16
+  },
+  {
+   "type": "button",
+   "name": "Button",
+   "box": {
+    "x": 0.08,
+    "y": 0.68,
+    "w": 0.3
+   },
+   "style": {},
+   "keys": {}
+  }
+ ]
+}

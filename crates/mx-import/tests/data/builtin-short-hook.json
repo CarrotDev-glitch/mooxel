@@ -1,0 +1,457 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "short-hook",
+ "name": "Shorts Hook Opener",
+ "duration": 7,
+ "autoplay": false,
+ "canvas": {
+  "ratio": "9:16 — 1080×1920",
+  "ref": [
+   220,
+   391
+  ]
+ },
+ "bg": {
+  "mode": "gradient",
+  "angle": 160,
+  "stops": [
+   {
+    "color": "#0B0B12",
+    "pos": 0
+   },
+   {
+    "color": "#2A1458",
+    "pos": 100
+   }
+  ]
+ },
+ "expand": [],
+ "layers": [
+  {
+   "type": "circle",
+   "name": "Glow",
+   "box": {
+    "x": -0.2,
+    "y": 0.06,
+    "w": 1,
+    "h": 0.56
+   },
+   "style": {
+    "borderRadius": "50%",
+    "background": "radial-gradient(circle,#7B5CFF,rgba(123,92,255,0))",
+    "boxShadow": "none",
+    "opacity": "0.55"
+   },
+   "keys": {
+    "scale": [
+     [
+      1,
+      100,
+      "sine-inout"
+     ],
+     [
+      2,
+      110,
+      "sine-inout"
+     ],
+     [
+      3,
+      100,
+      "sine-inout"
+     ],
+     [
+      4,
+      110,
+      "sine-inout"
+     ],
+     [
+      5,
+      100,
+      "sine-inout"
+     ],
+     [
+      6,
+      110,
+      "sine-inout"
+     ],
+     [
+      7,
+      100,
+      "sine-inout"
+     ]
+    ],
+    "opacity": [
+     [
+      0,
+      0,
+      "linear"
+     ],
+     [
+      1,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "Part chip",
+   "box": {
+    "x": 0.08,
+    "y": 0.09,
+    "w": 0.27,
+    "h": 0.046
+   },
+   "style": {
+    "borderRadius": "20px",
+    "background": "#FFD60A",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "scale": [
+     [
+      0.1,
+      40,
+      "back-out"
+     ],
+     [
+      0.6,
+      100,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      0.1,
+      0,
+      "linear"
+     ],
+     [
+      0.3,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "text",
+   "name": "Part label",
+   "box": {
+    "x": 0.08,
+    "y": 0.0955,
+    "w": 0.27
+   },
+   "style": {
+    "fontWeight": "800",
+    "textAlign": "center",
+    "color": "#0B0B12",
+    "letterSpacing": "0.12em"
+   },
+   "keys": {
+    "opacity": [
+     [
+      0.3,
+      0,
+      "linear"
+     ],
+     [
+      0.6,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "PART 1",
+   "fs": 11
+  },
+  {
+   "type": "text",
+   "name": "Hook line 1",
+   "box": {
+    "x": 0.08,
+    "y": 0.27,
+    "w": 0.84
+   },
+   "style": {
+    "fontWeight": "900",
+    "textAlign": "left",
+    "color": "#FFFFFF",
+    "lineHeight": "1.05"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      8,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      0.3,
+      30,
+      "cubic-out"
+     ],
+     [
+      0.9,
+      27,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      0.3,
+      0,
+      "linear"
+     ],
+     [
+      0.8,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "WAIT FOR",
+   "fs": 32
+  },
+  {
+   "type": "text",
+   "name": "Hook line 2",
+   "box": {
+    "x": 0.08,
+    "y": 0.37,
+    "w": 0.84
+   },
+   "style": {
+    "fontWeight": "900",
+    "textAlign": "left",
+    "color": "#FFD60A",
+    "lineHeight": "1.05"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      8,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      0.6,
+      40,
+      "cubic-out"
+     ],
+     [
+      1.2,
+      37,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      0.6,
+      0,
+      "linear"
+     ],
+     [
+      1.1,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "THE END…",
+   "fs": 32
+  },
+  {
+   "type": "rectangle",
+   "name": "Underline",
+   "box": {
+    "x": 0.08,
+    "y": 0.47,
+    "w": 0.5,
+    "h": 0.012
+   },
+   "style": {
+    "borderRadius": "4px",
+    "background": "#FF2E63",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "width": [
+     [
+      1.4,
+      0,
+      "cubic-out"
+     ],
+     [
+      2,
+      50,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "text",
+   "name": "Subline",
+   "box": {
+    "x": 0.08,
+    "y": 0.51,
+    "w": 0.78
+   },
+   "style": {
+    "fontWeight": "500",
+    "textAlign": "left",
+    "color": "#FFFFFF",
+    "lineHeight": "1.35",
+    "opacity": "0.8"
+   },
+   "keys": {
+    "opacity": [
+     [
+      1.6,
+      0,
+      "linear"
+     ],
+     [
+      2.3,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "You won’t believe what happens next",
+   "fs": 13
+  },
+  {
+   "type": "button",
+   "name": "Follow button",
+   "box": {
+    "x": 0.12,
+    "y": 0.83,
+    "w": 0.76,
+    "h": 0.075
+   },
+   "style": {
+    "background": "linear-gradient(135deg,#FF2E63,#7B5CFF)",
+    "color": "#FFFFFF",
+    "fontWeight": "800",
+    "borderRadius": "999px",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "scale": [
+     [
+      2.5,
+      40,
+      "back-out"
+     ],
+     [
+      3.1,
+      100,
+      "linear"
+     ],
+     [
+      3.4,
+      100,
+      "sine-inout"
+     ],
+     [
+      4,
+      105,
+      "sine-inout"
+     ],
+     [
+      4.6,
+      100,
+      "sine-inout"
+     ],
+     [
+      5.2,
+      105,
+      "sine-inout"
+     ],
+     [
+      5.8,
+      100,
+      "sine-inout"
+     ],
+     [
+      6.4,
+      105,
+      "sine-inout"
+     ],
+     [
+      7,
+      100,
+      "sine-inout"
+     ]
+    ],
+    "opacity": [
+     [
+      2.5,
+      0,
+      "linear"
+     ],
+     [
+      2.8,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Follow for part 2",
+   "fs": 12
+  },
+  {
+   "type": "rectangle",
+   "name": "Progress track",
+   "box": {
+    "x": 0.08,
+    "y": 0.945,
+    "w": 0.84,
+    "h": 0.009
+   },
+   "style": {
+    "borderRadius": "4px",
+    "background": "rgba(255,255,255,0.2)",
+    "boxShadow": "none"
+   },
+   "keys": {}
+  },
+  {
+   "type": "rectangle",
+   "name": "Progress fill",
+   "box": {
+    "x": 0.08,
+    "y": 0.945,
+    "w": 0.84,
+    "h": 0.009
+   },
+   "style": {
+    "borderRadius": "4px",
+    "background": "#FFD60A",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "width": [
+     [
+      0,
+      0,
+      "linear"
+     ],
+     [
+      7,
+      84,
+      "linear"
+     ]
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+[package]
+name = "mx-import"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+mx-model = { path = "../mx-model" }
+
+[dev-dependencies]
+proptest = "1"

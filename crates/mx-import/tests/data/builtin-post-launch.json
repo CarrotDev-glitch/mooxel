@@ -1,0 +1,329 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "post-launch",
+ "name": "Post · Product Launch",
+ "duration": 5,
+ "autoplay": false,
+ "canvas": {
+  "ratio": "4:5 — 1080×1350",
+  "ref": [
+   320,
+   400
+  ]
+ },
+ "bg": {
+  "mode": "solid",
+  "color": "#F4F1EA"
+ },
+ "expand": [],
+ "layers": [
+  {
+   "type": "rectangle",
+   "name": "Hero block",
+   "box": {
+    "x": 0.07,
+    "y": 0.06,
+    "w": 0.86,
+    "h": 0.5
+   },
+   "style": {
+    "borderRadius": "28px",
+    "background": "linear-gradient(135deg,#FF5A1F,#FFB000)",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "scale": [
+     [
+      0,
+      85,
+      "expo-out"
+     ],
+     [
+      0.7,
+      100,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      0,
+      0,
+      "linear"
+     ],
+     [
+      0.3,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "New chip",
+   "box": {
+    "x": 0.12,
+    "y": 0.1,
+    "w": 0.17,
+    "h": 0.06
+   },
+   "style": {
+    "borderRadius": "14px",
+    "background": "#121212",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "opacity": [
+     [
+      0.5,
+      0,
+      "linear"
+     ],
+     [
+      0.8,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "text",
+   "name": "New label",
+   "box": {
+    "x": 0.12,
+    "y": 0.1225,
+    "w": 0.17
+   },
+   "style": {
+    "fontWeight": "800",
+    "textAlign": "center",
+    "color": "#FFFFFF",
+    "letterSpacing": "0.12em"
+   },
+   "keys": {
+    "opacity": [
+     [
+      0.6,
+      0,
+      "linear"
+     ],
+     [
+      0.9,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "NEW",
+   "fs": 11
+  },
+  {
+   "type": "circle",
+   "name": "Product disc",
+   "box": {
+    "x": 0.29,
+    "y": 0.17,
+    "w": 0.42,
+    "h": 0.336
+   },
+   "style": {
+    "borderRadius": "50%",
+    "background": "rgba(255,255,255,0.3)",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "scale": [
+     [
+      0.5,
+      30,
+      "back-out"
+     ],
+     [
+      1.2,
+      100,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      0.5,
+      0,
+      "linear"
+     ],
+     [
+      0.8,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "icon",
+   "name": "Product icon",
+   "box": {
+    "x": 0.4,
+    "y": 0.26,
+    "w": 0.2,
+    "h": 0.16
+   },
+   "style": {},
+   "keys": {
+    "scale": [
+     [
+      0.9,
+      30,
+      "back-out"
+     ],
+     [
+      1.5,
+      100,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      0.9,
+      0,
+      "linear"
+     ],
+     [
+      1.2,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "icon": "bolt",
+   "iconColor": "#FFFFFF"
+  },
+  {
+   "type": "text",
+   "name": "Headline",
+   "box": {
+    "x": 0.07,
+    "y": 0.62,
+    "w": 0.86
+   },
+   "style": {
+    "fontWeight": "900",
+    "textAlign": "left",
+    "color": "#121212",
+    "letterSpacing": "-0.01em",
+    "lineHeight": "1.1"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      7,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      1.1,
+      65,
+      "cubic-out"
+     ],
+     [
+      1.7,
+      62,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      1.1,
+      0,
+      "linear"
+     ],
+     [
+      1.5,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Meet the all-new Aero",
+   "fs": 26
+  },
+  {
+   "type": "text",
+   "name": "Subline",
+   "box": {
+    "x": 0.07,
+    "y": 0.78,
+    "w": 0.86
+   },
+   "style": {
+    "fontWeight": "500",
+    "textAlign": "left",
+    "color": "#555555"
+   },
+   "keys": {
+    "opacity": [
+     [
+      1.6,
+      0,
+      "linear"
+     ],
+     [
+      2.1,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Lighter. Faster. Made for you.",
+   "fs": 12
+  },
+  {
+   "type": "button",
+   "name": "Learn more",
+   "box": {
+    "x": 0.07,
+    "y": 0.87,
+    "w": 0.38,
+    "h": 0.075
+   },
+   "style": {
+    "background": "#121212",
+    "color": "#FFFFFF",
+    "fontWeight": "700",
+    "borderRadius": "999px",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "scale": [
+     [
+      2,
+      40,
+      "back-out"
+     ],
+     [
+      2.5,
+      100,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      2,
+      0,
+      "linear"
+     ],
+     [
+      2.3,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Learn more",
+   "fs": 12
+  }
+ ]
+}

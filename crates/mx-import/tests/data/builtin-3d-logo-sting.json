@@ -1,0 +1,930 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "3d-logo-sting",
+ "name": "3D Logo Sting · Multi-Cam Cut",
+ "duration": 6,
+ "autoplay": false,
+ "canvas": {
+  "ratio": "9:16 — 1080×1920",
+  "ref": [
+   220,
+   391
+  ]
+ },
+ "bg": {
+  "mode": "gradient",
+  "angle": 180,
+  "stops": [
+   {
+    "color": "#07060F",
+    "pos": 0
+   },
+   {
+    "color": "#1B0F3D",
+    "pos": 55
+   },
+   {
+    "color": "#2A1458",
+    "pos": 100
+   }
+  ]
+ },
+ "expand": [],
+ "layers": [
+  {
+   "type": "model3d",
+   "name": "Cam 1 · Wide",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:cyaw": [
+     [
+      0,
+      -30,
+      "cubic-out"
+     ],
+     [
+      3,
+      12,
+      "linear"
+     ]
+    ],
+    "m3:cpitch": [
+     [
+      0,
+      6,
+      "linear"
+     ],
+     [
+      3,
+      14,
+      "linear"
+     ]
+    ],
+    "m3:cdist": [
+     [
+      0,
+      17,
+      "cubic-out"
+     ],
+     [
+      3,
+      11.8,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "cam",
+    "p": {
+     "cyaw": -30,
+     "cpitch": 6,
+     "cdist": 17,
+     "cfov": 38,
+     "ctx": 0,
+     "cty": 1.7,
+     "ctz": 0,
+     "croll": 0
+    }
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Cam 2 · Close-up",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:cyaw": [
+     [
+      3,
+      75,
+      "cubic-inout"
+     ],
+     [
+      6,
+      25,
+      "linear"
+     ]
+    ],
+    "m3:cpitch": [
+     [
+      3,
+      26,
+      "linear"
+     ],
+     [
+      6,
+      18,
+      "linear"
+     ]
+    ],
+    "m3:cdist": [
+     [
+      3,
+      6.8,
+      "cubic-inout"
+     ],
+     [
+      6,
+      5.4,
+      "linear"
+     ]
+    ],
+    "m3:croll": [
+     [
+      3,
+      -6,
+      "cubic-inout"
+     ],
+     [
+      6,
+      0,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "cam",
+    "p": {
+     "cyaw": 70,
+     "cpitch": 24,
+     "cdist": 6.4,
+     "cfov": 30,
+     "ctx": 0,
+     "cty": 1.7,
+     "ctz": 0,
+     "croll": 0
+    }
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Key light",
+   "box": {},
+   "style": {},
+   "keys": {},
+   "m3": {
+    "kind": "light",
+    "p": {
+     "lx": 3,
+     "ly": 7,
+     "lz": 5,
+     "lint": 70,
+     "lsh": 1,
+     "lcol": "#FFFFFF"
+    },
+    "light": "dir"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Rim light · magenta",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:lint": [
+     [
+      0,
+      0,
+      "quad-out"
+     ],
+     [
+      0.8,
+      170,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "light",
+    "p": {
+     "lx": -4,
+     "ly": 4,
+     "lz": 3,
+     "lint": 170,
+     "lsh": 0,
+     "lcol": "#FF3DF0"
+    },
+    "light": "point"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Rim light · cyan",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:lx": [
+     [
+      0,
+      5,
+      "sine-inout"
+     ],
+     [
+      3,
+      -3,
+      "sine-inout"
+     ],
+     [
+      6,
+      5,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "light",
+    "p": {
+     "lx": 4.5,
+     "ly": 2.5,
+     "lz": -3,
+     "lint": 170,
+     "lsh": 0,
+     "lcol": "#3DD6FF"
+    },
+    "light": "point"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Logo core (swap for your logo .glb)",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:sx": [
+     [
+      0.1,
+      5,
+      "back-out"
+     ],
+     [
+      1,
+      120,
+      "linear"
+     ],
+     [
+      2.9,
+      120,
+      "quad-out"
+     ],
+     [
+      3.15,
+      140,
+      "cubic-out"
+     ],
+     [
+      3.9,
+      120,
+      "linear"
+     ]
+    ],
+    "m3:sy": [
+     [
+      0.1,
+      5,
+      "back-out"
+     ],
+     [
+      1,
+      120,
+      "linear"
+     ],
+     [
+      2.9,
+      120,
+      "quad-out"
+     ],
+     [
+      3.15,
+      140,
+      "cubic-out"
+     ],
+     [
+      3.9,
+      120,
+      "linear"
+     ]
+    ],
+    "m3:sz": [
+     [
+      0.1,
+      5,
+      "back-out"
+     ],
+     [
+      1,
+      120,
+      "linear"
+     ],
+     [
+      2.9,
+      120,
+      "quad-out"
+     ],
+     [
+      3.15,
+      140,
+      "cubic-out"
+     ],
+     [
+      3.9,
+      120,
+      "linear"
+     ]
+    ],
+    "m3:opa": [
+     [
+      0.1,
+      0,
+      "linear"
+     ],
+     [
+      0.5,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": 0,
+     "py": 1.7,
+     "pz": 0,
+     "sx": 120,
+     "sy": 120,
+     "sz": 120,
+     "spin": 50,
+     "metal": 55,
+     "rough": 16,
+     "emis": 35,
+     "clear": 90,
+     "color": "#7B5CFF"
+    },
+    "shape": "ico"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Logo ring 1",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:sx": [
+     [
+      0.4,
+      10,
+      "expo-out"
+     ],
+     [
+      1.4,
+      150,
+      "linear"
+     ]
+    ],
+    "m3:sy": [
+     [
+      0.4,
+      10,
+      "expo-out"
+     ],
+     [
+      1.4,
+      150,
+      "linear"
+     ]
+    ],
+    "m3:opa": [
+     [
+      0.4,
+      0,
+      "linear"
+     ],
+     [
+      1,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": 0,
+     "py": 1.7,
+     "pz": 0,
+     "rx": 68,
+     "sx": 150,
+     "sy": 150,
+     "sz": 45,
+     "spin": 70,
+     "metal": 0,
+     "rough": 40,
+     "emis": 210,
+     "color": "#3DFFC8"
+    },
+    "shape": "torus"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Logo ring 2",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:sx": [
+     [
+      0.6,
+      10,
+      "expo-out"
+     ],
+     [
+      1.6,
+      175,
+      "linear"
+     ]
+    ],
+    "m3:sy": [
+     [
+      0.6,
+      10,
+      "expo-out"
+     ],
+     [
+      1.6,
+      175,
+      "linear"
+     ]
+    ],
+    "m3:opa": [
+     [
+      0.6,
+      0,
+      "linear"
+     ],
+     [
+      1.2,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": 0,
+     "py": 1.7,
+     "pz": 0,
+     "rx": -58,
+     "rz": 20,
+     "sx": 175,
+     "sy": 175,
+     "sz": 35,
+     "spin": -55,
+     "metal": 0,
+     "rough": 40,
+     "emis": 190,
+     "color": "#FF3DF0"
+    },
+    "shape": "torus"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Shard · tetrahedron",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:py": [
+     [
+      0.6,
+      3.4,
+      "sine-inout"
+     ],
+     [
+      1.8,
+      3.6999999999999997,
+      "sine-inout"
+     ],
+     [
+      3,
+      3.4,
+      "sine-inout"
+     ],
+     [
+      4.2,
+      3.6999999999999997,
+      "sine-inout"
+     ],
+     [
+      5.4,
+      3.4,
+      "linear"
+     ]
+    ],
+    "m3:opa": [
+     [
+      0.9,
+      0,
+      "linear"
+     ],
+     [
+      1.4,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": -2.2,
+     "py": 3.4,
+     "pz": 0.5,
+     "sx": 34,
+     "sy": 34,
+     "sz": 34,
+     "spin": 90,
+     "metal": 20,
+     "rough": 30,
+     "emis": 120,
+     "color": "#FFD60A"
+    },
+    "shape": "tetra"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Shard · octahedron",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:py": [
+     [
+      0.6,
+      0.7,
+      "sine-inout"
+     ],
+     [
+      1.8,
+      1,
+      "sine-inout"
+     ],
+     [
+      3,
+      0.7,
+      "sine-inout"
+     ],
+     [
+      4.2,
+      1,
+      "sine-inout"
+     ],
+     [
+      5.4,
+      0.7,
+      "linear"
+     ]
+    ],
+    "m3:opa": [
+     [
+      1.1,
+      0,
+      "linear"
+     ],
+     [
+      1.6,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": 2.2,
+     "py": 0.7,
+     "pz": 1,
+     "sx": 30,
+     "sy": 30,
+     "sz": 30,
+     "spin": -80,
+     "metal": 20,
+     "rough": 30,
+     "emis": 140,
+     "color": "#08D9D6"
+    },
+    "shape": "octa"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Shard · pyramid",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:opa": [
+     [
+      1.3,
+      0,
+      "linear"
+     ],
+     [
+      1.8,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": -1.9,
+     "py": 0.6,
+     "pz": -0.5,
+     "sx": 30,
+     "sy": 30,
+     "sz": 30,
+     "spin": 70,
+     "metal": 20,
+     "rough": 30,
+     "emis": 120,
+     "color": "#FF2E63"
+    },
+    "shape": "pyramid"
+   }
+  },
+  {
+   "type": "model3d",
+   "name": "Shard · dodecahedron",
+   "box": {},
+   "style": {},
+   "keys": {
+    "m3:opa": [
+     [
+      1.5,
+      0,
+      "linear"
+     ],
+     [
+      2,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "m3": {
+    "kind": "obj",
+    "p": {
+     "px": 1.9,
+     "py": 3.2,
+     "pz": -0.8,
+     "sx": 28,
+     "sy": 28,
+     "sz": 28,
+     "spin": -60,
+     "metal": 20,
+     "rough": 30,
+     "emis": 130,
+     "color": "#7B5CFF"
+    },
+    "shape": "dodeca"
+   }
+  },
+  {
+   "type": "text",
+   "name": "Series tag",
+   "box": {
+    "x": 0.05,
+    "y": 0.07,
+    "w": 0.9
+   },
+   "style": {
+    "textAlign": "center",
+    "fontWeight": "700",
+    "color": "#3DFFC8",
+    "letterSpacing": "0.3em"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      5,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      0.8,
+      0,
+      "linear"
+     ],
+     [
+      1.3,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "SEASON 01 · EP 01",
+   "fs": 8
+  },
+  {
+   "type": "text",
+   "name": "Channel name",
+   "box": {
+    "x": 0.05,
+    "y": 0.72,
+    "w": 0.9
+   },
+   "style": {
+    "textAlign": "center",
+    "fontWeight": "900",
+    "color": "#FFFFFF",
+    "letterSpacing": "0.04em"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      5,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      3.3,
+      76,
+      "cubic-out"
+     ],
+     [
+      4,
+      72,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      3.3,
+      0,
+      "linear"
+     ],
+     [
+      3.9,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "YOUR CHANNEL",
+   "fs": 22
+  },
+  {
+   "type": "text",
+   "name": "Tagline",
+   "box": {
+    "x": 0.05,
+    "y": 0.8,
+    "w": 0.9
+   },
+   "style": {
+    "textAlign": "center",
+    "fontWeight": "500",
+    "color": "rgba(255,255,255,0.75)",
+    "letterSpacing": "0.12em"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      5,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      4,
+      0,
+      "linear"
+     ],
+     [
+      4.6,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Subscribe for weekly 3D drops",
+   "fs": 9.5
+  },
+  {
+   "type": "button",
+   "name": "Subscribe button",
+   "box": {
+    "x": 0.3,
+    "y": 0.86,
+    "w": 0.4
+   },
+   "style": {},
+   "keys": {
+    "scale": [
+     [
+      4.6,
+      60,
+      "back-out"
+     ],
+     [
+      5.2,
+      100,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      4.6,
+      0,
+      "linear"
+     ],
+     [
+      4.9,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Subscribe"
+  },
+  {
+   "type": "rectangle",
+   "name": "Cut flash",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1,
+    "h": 1
+   },
+   "style": {
+    "borderRadius": "0px",
+    "background": "#FFFFFF",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "opacity": [
+     [
+      0,
+      0,
+      "linear"
+     ],
+     [
+      2.88,
+      0,
+      "quad-in"
+     ],
+     [
+      3,
+      75,
+      "quad-out"
+     ],
+     [
+      3.4,
+      0,
+      "linear"
+     ]
+    ]
+   }
+  }
+ ],
+ "world": {
+  "gop": 40,
+  "sun": 70,
+  "hemi": 30,
+  "ibl": 120,
+  "expo": 108,
+  "vig": 25,
+  "sh": 1,
+  "keep": 1,
+  "grid": 0,
+  "bloom": 38,
+  "bloomr": 45,
+  "bloomt": 55,
+  "sat": 112,
+  "con": 106,
+  "bg": "transparent",
+  "ground": "shadow",
+  "envp": "neon",
+  "order": "behind",
+  "q": "sharp",
+  "cuts": [
+   {
+    "t": 0,
+    "cam": "Cam 1 · Wide"
+   },
+   {
+    "t": 3,
+    "cam": "Cam 2 · Close-up"
+   }
+  ],
+  "active": "Cam 1 · Wide"
+ }
+}

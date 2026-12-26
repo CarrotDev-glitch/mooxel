@@ -1,0 +1,344 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "post-tip",
+ "name": "Post · Tip of the Day",
+ "duration": 6,
+ "autoplay": false,
+ "canvas": {
+  "ratio": "4:5 — 1080×1350",
+  "ref": [
+   320,
+   400
+  ]
+ },
+ "bg": {
+  "mode": "solid",
+  "color": "#0E1526"
+ },
+ "expand": [],
+ "layers": [
+  {
+   "type": "rectangle",
+   "name": "Tip chip",
+   "box": {
+    "x": 0.08,
+    "y": 0.08,
+    "w": 0.44,
+    "h": 0.06
+   },
+   "style": {
+    "borderRadius": "14px",
+    "background": "#FFD60A",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      2,
+      "cubic-out"
+     ],
+     [
+      0.5,
+      8,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      0,
+      8,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      0,
+      0,
+      "linear"
+     ],
+     [
+      0.4,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "text",
+   "name": "Tip label",
+   "box": {
+    "x": 0.08,
+    "y": 0.1,
+    "w": 0.44
+   },
+   "style": {
+    "fontWeight": "800",
+    "textAlign": "center",
+    "color": "#0E1526",
+    "letterSpacing": "0.12em"
+   },
+   "keys": {
+    "opacity": [
+     [
+      0.3,
+      0,
+      "linear"
+     ],
+     [
+      0.7,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "TIP OF THE DAY",
+   "fs": 11
+  },
+  {
+   "type": "text",
+   "name": "Number",
+   "box": {
+    "x": 0.08,
+    "y": 0.17,
+    "w": 0.8
+   },
+   "style": {
+    "fontWeight": "900",
+    "textAlign": "left",
+    "color": "#FFD60A",
+    "letterSpacing": "-0.03em",
+    "lineHeight": "1.0"
+   },
+   "keys": {
+    "scale": [
+     [
+      0.4,
+      50,
+      "back-out"
+     ],
+     [
+      1.1,
+      100,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      0.4,
+      0,
+      "linear"
+     ],
+     [
+      0.8,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "#12",
+   "fs": 80
+  },
+  {
+   "type": "text",
+   "name": "Title",
+   "box": {
+    "x": 0.08,
+    "y": 0.4,
+    "w": 0.84
+   },
+   "style": {
+    "fontWeight": "900",
+    "textAlign": "left",
+    "color": "#FFFFFF",
+    "lineHeight": "1.1"
+   },
+   "keys": {
+    "posX": [
+     [
+      0,
+      8,
+      "linear"
+     ]
+    ],
+    "posY": [
+     [
+      1,
+      43,
+      "cubic-out"
+     ],
+     [
+      1.6,
+      40,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      1,
+      0,
+      "linear"
+     ],
+     [
+      1.4,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Batch your content",
+   "fs": 28
+  },
+  {
+   "type": "text",
+   "name": "Body",
+   "box": {
+    "x": 0.08,
+    "y": 0.58,
+    "w": 0.84
+   },
+   "style": {
+    "fontWeight": "500",
+    "textAlign": "left",
+    "color": "rgba(255,255,255,0.75)",
+    "lineHeight": "1.45"
+   },
+   "keys": {
+    "opacity": [
+     [
+      1.6,
+      0,
+      "linear"
+     ],
+     [
+      2.3,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Film a week of posts in one sitting. You save hours and stay consistent.",
+   "fs": 13
+  },
+  {
+   "type": "circle",
+   "name": "Dot 1",
+   "box": {
+    "x": 0.08,
+    "y": 0.895,
+    "w": 0.025,
+    "h": 0.02
+   },
+   "style": {
+    "borderRadius": "50%",
+    "background": "#FFD60A",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "opacity": [
+     [
+      2.2,
+      0,
+      "linear"
+     ],
+     [
+      2.5,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "circle",
+   "name": "Dot 2",
+   "box": {
+    "x": 0.125,
+    "y": 0.895,
+    "w": 0.025,
+    "h": 0.02
+   },
+   "style": {
+    "borderRadius": "50%",
+    "background": "rgba(255,255,255,0.3)",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "opacity": [
+     [
+      2.35,
+      0,
+      "linear"
+     ],
+     [
+      2.65,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "circle",
+   "name": "Dot 3",
+   "box": {
+    "x": 0.16999999999999998,
+    "y": 0.895,
+    "w": 0.025,
+    "h": 0.02
+   },
+   "style": {
+    "borderRadius": "50%",
+    "background": "rgba(255,255,255,0.3)",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "opacity": [
+     [
+      2.5,
+      0,
+      "linear"
+     ],
+     [
+      2.8,
+      100,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "text",
+   "name": "Swipe",
+   "box": {
+    "x": 0.6,
+    "y": 0.885,
+    "w": 0.32
+   },
+   "style": {
+    "fontWeight": "600",
+    "textAlign": "right",
+    "color": "rgba(255,255,255,0.7)",
+    "letterSpacing": "0.08em"
+   },
+   "keys": {
+    "opacity": [
+     [
+      2.6,
+      0,
+      "linear"
+     ],
+     [
+      3,
+      100,
+      "linear"
+     ]
+    ]
+   },
+   "text": "Swipe →",
+   "fs": 11
+  }
+ ]
+}

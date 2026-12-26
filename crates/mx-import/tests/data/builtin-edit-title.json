@@ -1,0 +1,175 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "edit-title",
+ "name": "Cinematic Title",
+ "duration": 8,
+ "autoplay": false,
+ "canvas": {
+  "ratio": "16:9 — 1920×1080",
+  "ref": [
+   560,
+   315
+  ]
+ },
+ "bg": {
+  "mode": "solid",
+  "color": "#000000"
+ },
+ "expand": [],
+ "layers": [
+  {
+   "type": "line",
+   "name": "Line top",
+   "box": {
+    "x": 0.08,
+    "y": 0.385,
+    "w": 0.84,
+    "h": 0.004
+   },
+   "style": {
+    "borderRadius": "2px",
+    "background": "#FFFFFF",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "width": [
+     [
+      0.3,
+      0,
+      "cubic-inout"
+     ],
+     [
+      1.5,
+      84,
+      "linear"
+     ]
+    ]
+   }
+  },
+  {
+   "type": "text",
+   "name": "Film title",
+   "box": {
+    "x": 0.06,
+    "y": 0.44,
+    "w": 0.88
+   },
+   "style": {
+    "fontWeight": "500",
+    "textAlign": "center",
+    "color": "#FFFFFF",
+    "letterSpacing": "0.32em",
+    "lineHeight": "1.2"
+   },
+   "keys": {
+    "scale": [
+     [
+      1.3,
+      94,
+      "linear"
+     ],
+     [
+      8,
+      104,
+      "linear"
+     ]
+    ],
+    "opacity": [
+     [
+      1.3,
+      0,
+      "linear"
+     ],
+     [
+      3,
+      100,
+      "linear"
+     ],
+     [
+      7,
+      100,
+      "linear"
+     ],
+     [
+      8,
+      0,
+      "linear"
+     ]
+    ]
+   },
+   "text": "THE LONG ROAD HOME",
+   "fs": 24
+  },
+  {
+   "type": "text",
+   "name": "Film credit",
+   "box": {
+    "x": 0.06,
+    "y": 0.56,
+    "w": 0.88
+   },
+   "style": {
+    "fontWeight": "500",
+    "textAlign": "center",
+    "color": "rgba(255,255,255,0.65)",
+    "letterSpacing": "0.5em"
+   },
+   "keys": {
+    "opacity": [
+     [
+      2.6,
+      0,
+      "linear"
+     ],
+     [
+      4,
+      100,
+      "linear"
+     ],
+     [
+      7,
+      100,
+      "linear"
+     ],
+     [
+      8,
+      0,
+      "linear"
+     ]
+    ]
+   },
+   "text": "A FILM BY YOUR NAME",
+   "fs": 10
+  },
+  {
+   "type": "line",
+   "name": "Line bottom",
+   "box": {
+    "x": 0.08,
+    "y": 0.63,
+    "w": 0.84,
+    "h": 0.004
+   },
+   "style": {
+    "borderRadius": "2px",
+    "background": "#FFFFFF",
+    "boxShadow": "none"
+   },
+   "keys": {
+    "width": [
+     [
+      0.3,
+      0,
+      "cubic-inout"
+     ],
+     [
+      1.5,
+      84,
+      "linear"
+     ]
+    ]
+   }
+  }
+ ]
+}
