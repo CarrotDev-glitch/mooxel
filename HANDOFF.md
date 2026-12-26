@@ -1,30 +1,38 @@
-# Mooxel port: handoff to Phase 2 (26 December 2026)
+# Mooxel port: Phase 2 handoff (26 December 2026)
 
-Phase 1 is complete. Start Phase 2: renderer and colour.
-Repository: https://github.com/CarrotDev-glitch/mooxel (a new session could not clone it without a login, so attach a zip).
+Phase 2 (renderer and colour) is in progress and far from complete.
+Repository: https://github.com/CarrotDev-glitch/mooxel (public: cloning works without a login, pushing does not).
 
-## Attach to the new session
-1. A zip of the repository (GitHub: Code, Download ZIP).
-2. `Mooxel_Phase0_slim.zip`: plan, specs, shader catalogue, tolerances, the original editor, capture kit.
-3. `Mooxel_Phase0_final.zip`: the 888 reference frames.
+## Start of the next session
+Attach `Mooxel_Phase0_slim.zip` (plan, specs, original editor) and `Mooxel_Phase0_final.zip` (reference frames).
+First message: "Continue Phase 2 from HANDOFF.md."
 
-First message: "Start Phase 2 from HANDOFF.md."
+## Repository state
+- PR #1 is merged; CI passed on Windows and Ubuntu for it.
+- The resolve step is on branch `phase2-mx-render-resolve-am`. Check that it has been merged into `main`.
+- Its first commit held altered copies of `builtin-edit-transition@0.png` and `@2.png`. Before merging, both must be
+  replaced by the originals from `Mooxel_Phase0_final.zip`, and CI must pass. Never regenerate reference frames.
 
-## Phase 2 scope (plan section 8, about 6 weeks estimated)
-- wgpu compositor, layer transforms, blend modes, masks.
-- `mx-color`: full colour pipeline, curves, LUTs, built-in looks.
-- Effects: blur, glow, shadow, chroma key.
-- Golden-frame test harness, run in CI.
-- Transitions (102 entries in the editor). Added by the owner on 26 December 2026; the plan's 6 weeks did not include them.
-  Frames can be rendered from still images; video decoding is Phase 3 and drag onto cuts is Phase 4.
-- **Exit:** still frames, transitions included, match the HTML editor within tolerance.
+## Done
+- `mx-render`: headless wgpu 31, readback, max-channel comparison, golden tests in CI (Mesa Vulkan on Linux).
+- `mx-color`: exposure, white balance, wheels, contrast, saturation, vibrance. All 15 cases in `colour.json` to 1e-6.
+- Blend: 27 modes in `blend.wgsl`, within 2/255 of `blend.json` (`tools/blend_fixture.js`; nine standard modes use
+  formulas written there, the rest the editor's JS reference). Not checked against `frames/blend`.
+- `resolve::template_at` and `rects`: `builtin-edit-transition` renders from its file. Three reference frames match,
+  apart from one edge column in frame 0. Plain solid rectangles, transparent background, position keys, `linear` and
+  `cubic-inout` (bezier .65,0,.35,1) only. Reads JSON directly, not through `mx-model`. Up to 16 rectangles; rotation
+  is drawn but never resolved.
 
-## First steps
-1. Check what the sandbox and CI can render on (a software adapter such as lavapipe or WARP is untested here), and whether
-   current wgpu builds with the Rust version below.
-2. Build the golden-frame harness with one solid-colour case before writing effects.
-3. `mx-color` next: `tests/golden/fixtures/colour.json` gives numeric checks without a GPU.
-4. Then compositor, transforms, blend, masks, effects, and transitions last (they reuse all of these).
+## Left
+1. Resolve: read through `mx-model`; backgrounds, gradients, radius, circles, paths, strokes; scale, rotation and
+   opacity keys; other easings; `mooxel.project` pixel geometry. `shapes-appearance` is a good next case.
+2. Compositor for whole projects (layers joined to blend modes), masks.
+3. Blend: hue, saturation, color, luminosity, add, linear dodge, soft light, color dodge, color burn, both dissolves.
+4. Colour: curves, LUTs, looks, hue, shadows/highlights, offset, CDL, qualifier, windows, tone and gamut mapping,
+   other colour spaces, GPU shader.
+5. Effects: blur, glow, shadow, chroma key.
+6. Transitions: all 102 (added by the owner on 26 December 2026, on top of the plan's 6-week estimate).
+- **Exit:** still frames, transitions included, match the HTML editor within tolerance, with CI passing.
 
 ## References (inside the slim package)
 - `docs/tolerances.md` (PROPOSED, never tested against a native render), `docs/shader-map.md`, `docs/catalogue.md`.
@@ -76,23 +84,3 @@ Import both `motionforge.template` v2 and `mooxel.project` v1. Windows 10 22H2+ 
 faithful port first, MP4/WebM in and out, GIF and PNG sequence export. Font recapture skipped for now.
 Still assumed, not confirmed: distribution, and bundling of models and fonts.
 
-## Phase 2 progress (26 December 2026)
-- Done: `mx-render` crate with headless wgpu 31, solid-colour render and readback, max-channel comparison,
-  one golden test against `project/builtin-edit-transition@1.png`; CI installs Mesa Vulkan on Linux.
-- Verified in the sandbox: wgpu 31 builds on Rust 1.91 and renders on llvmpipe (Vulkan).
-- Not verified: the Windows (WARP) run and the CI change.
-- The golden test passes the colour in directly; it does not read it from a project.
-- `mx-color`: exposure, white balance, wheels, contrast, saturation and vibrance match all 15 cases in `colour.json` to 1e-6.
-- `mx-color` missing: curves (the fixtures ignore them too), LUTs, looks, hue, shadows/highlights, offset, CDL, qualifier,
-  windows, tone and gamut mapping, other input and output spaces, GPU shader.
-- Blend: 27 modes in `blend.wgsl` pass within 2/255 against `blend.json` (`tools/blend_fixture.js`; the nine standard
-  modes use formulas written there, the rest the editor's JS reference). Not checked against `frames/blend`. Missing:
-  hue, saturation, color, luminosity, add, linear dodge, soft light, color dodge/burn, both dissolves.
-- Left: resolve step, layer transforms, masks, blur, glow, shadow, chroma key, transitions.
-
-### Resolve step and layer transforms (first part)
-- `resolve::template_at` renders `builtin-edit-transition` from the project file: all three reference frames match, apart
-  from one column of edge pixels in frame 0.
-- It covers only plain solid rectangles on a transparent background, position keys, `linear` and `cubic-inout`. It reads
-  the JSON directly, not through `mx-model`. `rects` draws up to 16 rectangles with rotation; resolve never sets rotation.
-- Next: read through `mx-model`; backgrounds, gradients, radius, circles; scale, rotation and opacity keys; other easings.
