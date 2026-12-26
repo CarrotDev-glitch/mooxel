@@ -29,10 +29,10 @@ mute and a duplicated layer reopened correctly with no page errors.
 adding or removing assets, effects on a matte or SVG-filter layer. No template was reopened in the editor.
 
 ## Phase 1 exit (plan section 8)
-Met on Linux: all 51 samples save to disk and reload losslessly. Still open: CI green on Windows and Linux.
+Met: all 51 samples save to disk and reload losslessly. CI passed on windows-latest and ubuntu-latest (owner's repository, commit 95d4c70).
 
 ## Remaining
-1. Push to a new GitHub repository and get `.github/workflows/ci.yml` green. It has never run; nothing was built on Windows.
+1. The code now lives in the owner's GitHub repository. Its history differs from the zip's, so copy changed files across.
 2. Owner check of the README's "Not done yet" list: does any of it belong in Phase 1?
 3. Then Phase 2 (renderer and colour). It needs `Mooxel_Phase0_final.zip` for the 888 reference frames.
 
