@@ -574,6 +574,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mx-color"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mx-ffi"
 version = "0.1.0"
 dependencies = [

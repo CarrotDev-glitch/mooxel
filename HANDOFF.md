@@ -82,4 +82,7 @@ Still assumed, not confirmed: distribution, and bundling of models and fonts.
 - Verified in the sandbox: wgpu 31 builds on Rust 1.91 and renders on llvmpipe (Vulkan).
 - Not verified: the Windows (WARP) run and the CI change.
 - The golden test passes the colour in directly; it does not read it from a project.
-- Next: `mx-color` against `tests/golden/fixtures/colour.json`, then the resolve step and compositor.
+- `mx-color`: exposure, white balance, wheels, contrast, saturation and vibrance match all 15 cases in `colour.json` to 1e-6.
+- `mx-color` missing: curves (the fixtures ignore them too), LUTs, looks, hue, shadows/highlights, offset, CDL, qualifier,
+  windows, tone and gamut mapping, other input and output spaces, GPU shader.
+- Left: resolve step, compositor, transforms, blend modes, masks, blur, glow, shadow, chroma key, transitions.
