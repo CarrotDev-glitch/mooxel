@@ -1,3 +1,4 @@
+pub mod blend;
 pub mod compare;
 
 #[derive(Debug)]

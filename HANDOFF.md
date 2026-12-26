@@ -85,4 +85,7 @@ Still assumed, not confirmed: distribution, and bundling of models and fonts.
 - `mx-color`: exposure, white balance, wheels, contrast, saturation and vibrance match all 15 cases in `colour.json` to 1e-6.
 - `mx-color` missing: curves (the fixtures ignore them too), LUTs, looks, hue, shadows/highlights, offset, CDL, qualifier,
   windows, tone and gamut mapping, other input and output spaces, GPU shader.
-- Left: resolve step, compositor, transforms, blend modes, masks, blur, glow, shadow, chroma key, transitions.
+- Blend: 27 modes in `blend.wgsl` pass within 2/255 against `blend.json` (`tools/blend_fixture.js`; the nine standard
+  modes use formulas written there, the rest the editor's JS reference). Not checked against `frames/blend`. Missing:
+  hue, saturation, color, luminosity, add, linear dodge, soft light, color dodge/burn, both dissolves.
+- Left: resolve step, layer transforms, masks, blur, glow, shadow, chroma key, transitions.
