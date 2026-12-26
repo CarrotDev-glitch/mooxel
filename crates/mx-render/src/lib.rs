@@ -1,5 +1,7 @@
 pub mod blend;
 pub mod compare;
+pub mod rects;
+pub mod resolve;
 
 #[derive(Debug)]
 pub struct Frame {
