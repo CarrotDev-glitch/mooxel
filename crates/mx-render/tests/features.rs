@@ -9,9 +9,16 @@ use mx_render::{
     Frame, Gpu, Part,
 };
 use serde_json::{json, Value};
+use std::sync::OnceLock;
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 const WHITE: [u8; 4] = [255, 255, 255, 255];
+
+/// One device per test binary; creating several concurrently has SIGSEGVed on Linux CI.
+fn gpu() -> &'static Gpu {
+    static GPU: OnceLock<Gpu> = OnceLock::new();
+    GPU.get_or_init(|| Gpu::new().unwrap())
+}
 
 /// A 64x64 picture: a bright orange square on dark blue, with a green strip down the right side.
 fn card() -> Frame {
@@ -56,7 +63,7 @@ fn run(gpu: &Gpu, stack: &Value, part: Part, t: f64) -> Frame {
 
 #[test]
 fn every_video_effect_changes_the_picture() {
-    let gpu = Gpu::new().unwrap();
+    let gpu = gpu();
     let effects = [
         ("blur", json!({})),
         ("sharpen", json!({"amount": 3})),
@@ -82,7 +89,7 @@ fn every_video_effect_changes_the_picture() {
 
 #[test]
 fn video_effect_keys_and_regions_apply() {
-    let gpu = Gpu::new().unwrap();
+    let gpu = gpu();
     let keyed = json!({"fx": [{"t": "mosaic", "p": {"size": 1}, "k": {"size": [[0, 1], [2, 32]]}}]});
     let start = changed(&card(), &run(&gpu, &keyed, Part::Effects, 0.0));
     let end = changed(&card(), &run(&gpu, &keyed, Part::Effects, 2.0));
@@ -99,7 +106,7 @@ fn video_effect_keys_and_regions_apply() {
 
 #[test]
 fn chroma_and_luma_keys_cut_the_picture() {
-    let gpu = Gpu::new().unwrap();
+    let gpu = gpu();
     let chroma = json!({"key": {"mode": "chroma", "col": "#00ff00"}});
     let out = run(&gpu, &chroma, Part::Key, 0.0);
     assert!(pixel(&out, 60, 30)[3] < 10 && pixel(&out, 28, 28)[3] > 245);
@@ -115,7 +122,7 @@ fn chroma_and_luma_keys_cut_the_picture() {
 
 #[test]
 fn the_clip_transform_crops_and_pans() {
-    let gpu = Gpu::new().unwrap();
+    let gpu = gpu();
     let crop = json!({"tf": {"p": {"cropR": 0.5}}});
     let out = run(&gpu, &crop, Part::Effects, 0.0);
     assert!(pixel(&out, 48, 30)[3] == 0 && pixel(&out, 16, 30)[3] == 255);
@@ -135,10 +142,7 @@ impl MediaSource for Nothing {
 
 fn render_with(doc: &Value, t: f64, wrap: Wrap) -> Rendered {
     let project = mx_import::import(&doc.to_string()).unwrap();
-    Gpu::new()
-        .unwrap()
-        .render(&project, t, 560, 315, Options { wrap }, &Nothing)
-        .unwrap()
+    gpu().render(&project, t, 560, 315, Options { wrap }, &Nothing).unwrap()
 }
 
 fn render(doc: &Value, t: f64) -> Rendered {
@@ -255,10 +259,7 @@ fn an_embedded_still_is_decoded_and_drawn() {
     let doc = project(json!([layer]), json!({}), json!({}));
     let project = mx_import::import(&doc.to_string()).unwrap();
     let stills = Stills::new(&project).unwrap();
-    let out = Gpu::new()
-        .unwrap()
-        .render(&project, 0.0, 560, 315, Options::default(), &stills)
-        .unwrap();
+    let out = gpu().render(&project, 0.0, 560, 315, Options::default(), &stills).unwrap();
     assert_eq!(out.skipped, Vec::<String>::new());
     near(pixel(&out.frame, 150, 150), RED, 1);
 }
