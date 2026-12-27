@@ -18,3 +18,11 @@ jobs:
       - run: cargo test --all --no-fail-fast
         env:
           MOOXEL_REQUIRE_FFMPEG: "1"
+      - if: runner.os == 'Windows'
+        run: cargo build --release -p mx-play
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mx-play-windows
+          path: target/release/mx-play.exe
+      
