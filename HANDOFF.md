@@ -1,24 +1,28 @@
-# Mooxel port: Phase 2 handoff (27 December 2026)
+# Mooxel port: Phase 2 handoff (27 December 2026, Windows shader fix)
 
-Phase 2 (renderer and colour): saved projects of both formats drive the renderer (`Gpu::render`). On 27 December the
-unfinished checks were run and passed, the untested features got behaviour tests, and layer effect ordering was
-fixed. The exit test is not met: nothing new has been compared with editor frames.
+Phase 2 (renderer and colour). **Next task: apply the fix below and confirm PR #3 passes on Windows.** The exit test is also not met:
+nothing new has been compared with editor frames.
 Repository: https://github.com/CarrotDev-glitch/mooxel (public: cloning works without a login, pushing does not).
 
 ## Start of the next session
-Attach `Mooxel_full_slim_5.zip`. First message: "Continue Phase 2 from HANDOFF.md." The code is in `repo/`; start from
-the zip, not from GitHub, unless the pull request has been merged.
-Owner instruction: do not capture frames; leave the "Frame check" column blank.
-Scope is the original full plan. Estimates are in Claude active working hours (see the plan).
+Apply `phase2-fxc-fix.patch` to branch `phase2-shapes` (at `638cb2e`), push, and read both CI jobs of PR #3.
+It applies with `git apply phase2-fxc-fix.patch` and includes the two deletions. Do not merge until both jobs pass.
 
-**State of the checks (this code, Ubuntu sandbox):** `cargo test --all`, `cargo fmt --all --check`, clippy with
-`-D warnings`, the release build of `mx-ffi` and the C smoke test all pass.
+## The Windows failure (fixed locally, not yet run on Windows CI)
+- `videofx.wgsl`: FXC aborted with an internal compiler error on the single 16-pass shader. It is now one module per
+  pass (`src/videofx/`), moved by script with the maths unchanged.
+- `grade.wgsl`: FXC also rejected it (X3500/X3511, a write to `left[axis]` inside a loop). CI never reached this,
+  because `cargo test` stopped at `features`. Fixed with `select`.
+- CI now runs `cargo test --all --no-fail-fast`. `resolve.rs` is deleted.
+- Checked: all passes and all other `.wgsl` fragment shaders compile with Microsoft's `d3dcompiler_47.dll` (ps_5_1,
+  debug and release flags) on HLSL from naga 31.0.1. Linux: tests, fmt, clippy pass on Rust 1.100.1.
+- Old against new video effect output: 7 bytes differ by 1/255 (sharpen and vignette with a layer-mask region).
+- Not checked: D3D12 pipeline creation and results on real Windows.
 
-## Repository state
-- Base: `main` at 1fbf27b, as last recorded. Nothing was pushed from the sandbox. `COPILOT_PROMPT.md` (zip root)
-  publishes on branch `phase2-shapes`; whether that has been run is not known.
-- CI and Windows have not run on this code. New dependency: `image` 0.25 (embedded still images).
-- Never regenerate reference frames. `SHA256SUMS` (zip root) covers `repo/`; rebuild it after changes.
+## Checking shaders against FXC without Windows
+Generate HLSL with naga 31 (`hlsl-out`, shader model 5.1, `fake_missing_bindings`), then call `D3DCompile` from a small
+mingw program under Wine with `WINEDLLOVERRIDES=d3dcompiler_47=n`. The DLL is in the Electron win32-x64 zip on GitHub.
+Run `wine64` under `env -i`, or it crashes in this sandbox.
 
 ## Done
 - `mx-render`: headless wgpu 31, readback, max-channel comparison, golden tests in CI (Mesa Vulkan on Linux).
@@ -113,7 +117,8 @@ without `vOut` cannot be placed correctly.
    `scene/content.rs`, `object-fit`.
 3. Seen, not checked: a matte source outside its own clip range gives an empty matte here; the editor may still draw
    it. `to top right` gradients and `hsl()` colours are reported as unsupported.
-- **Exit (not met):** still frames, transitions included, match the HTML editor within tolerance, with CI passing.
+- **Exit (not met):** still frames, transitions included, match the HTML editor within tolerance, with CI passing
+  (Windows fix not yet confirmed, see above).
 
 ### Not drawn
 Listed in `Rendered::skipped`: text, buttons and icons (Phase 6); 3D (Phase 9); video pictures until a `MediaSource`

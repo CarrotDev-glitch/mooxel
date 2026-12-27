@@ -78,6 +78,74 @@ const EFFECTS: [Spec; 12] = [
     ),
 ];
 
+/// One shader per pass, indexed by the pass number in `p[0]`.
+const SHADERS: [&str; 16] = [
+    concat!(include_str!("videofx/common.wgsl"), include_str!("videofx/key.wgsl")),
+    concat!(include_str!("videofx/common.wgsl"), include_str!("videofx/shrink.wgsl")),
+    concat!(include_str!("videofx/common.wgsl"), include_str!("videofx/feather.wgsl")),
+    concat!(
+        include_str!("videofx/common.wgsl"),
+        include_str!("videofx/blur.wgsl"),
+        include_str!("videofx/effect.wgsl")
+    ),
+    concat!(
+        include_str!("videofx/common.wgsl"),
+        include_str!("videofx/sharpen.wgsl"),
+        include_str!("videofx/effect.wgsl")
+    ),
+    concat!(
+        include_str!("videofx/common.wgsl"),
+        include_str!("videofx/denoise.wgsl"),
+        include_str!("videofx/effect.wgsl")
+    ),
+    concat!(
+        include_str!("videofx/common.wgsl"),
+        include_str!("videofx/grain.wgsl"),
+        include_str!("videofx/effect.wgsl")
+    ),
+    concat!(
+        include_str!("videofx/common.wgsl"),
+        include_str!("videofx/glow.wgsl"),
+        include_str!("videofx/effect.wgsl")
+    ),
+    concat!(
+        include_str!("videofx/common.wgsl"),
+        include_str!("videofx/bloom.wgsl"),
+        include_str!("videofx/effect.wgsl")
+    ),
+    concat!(
+        include_str!("videofx/common.wgsl"),
+        include_str!("videofx/halation.wgsl"),
+        include_str!("videofx/effect.wgsl")
+    ),
+    concat!(
+        include_str!("videofx/common.wgsl"),
+        include_str!("videofx/vignette.wgsl"),
+        include_str!("videofx/effect.wgsl")
+    ),
+    concat!(
+        include_str!("videofx/common.wgsl"),
+        include_str!("videofx/lens.wgsl"),
+        include_str!("videofx/effect.wgsl")
+    ),
+    concat!(
+        include_str!("videofx/common.wgsl"),
+        include_str!("videofx/ca.wgsl"),
+        include_str!("videofx/effect.wgsl")
+    ),
+    concat!(
+        include_str!("videofx/common.wgsl"),
+        include_str!("videofx/mosaic.wgsl"),
+        include_str!("videofx/effect.wgsl")
+    ),
+    concat!(
+        include_str!("videofx/common.wgsl"),
+        include_str!("videofx/rs.wgsl"),
+        include_str!("videofx/effect.wgsl")
+    ),
+    concat!(include_str!("videofx/common.wgsl"), include_str!("videofx/transform.wgsl")),
+];
+
 fn number(v: &Value) -> Option<f64> {
     v.as_f64()
         .or_else(|| v.as_bool().map(|b| f64::from(u8::from(b))))
@@ -163,7 +231,10 @@ pub enum Part {
 
 impl Gpu {
     fn videofx(&self, frame: &Frame, mask: &Frame, p: &[f32; PARAMS]) -> Result<Frame, String> {
-        self.pass(include_str!("videofx.wgsl"), frame.width, frame.height, &[frame, mask], &[p])
+        let kind = p[0] as usize;
+        // Only the effects read the region mask; the key stages and the transform take the frame alone.
+        let inputs: &[&Frame] = if (3..=14).contains(&kind) { &[frame, mask] } else { &[frame] };
+        self.pass(SHADERS[kind], frame.width, frame.height, inputs, &[p])
     }
 
     /// Runs one part of a stack at source time `t`. `layer_mask` is the clip's mask coverage, for effects whose

@@ -233,7 +233,8 @@ fn apply_lut(q: vec3<f32>) -> vec3<f32> {
         let next = lattice(index);
         sum += f[axis] * (next - last);
         last = next;
-        left[axis] = -1.0;
+        // Not `left[axis] = -1.0`: FXC cannot write a vector element chosen at run time.
+        left = select(left, vec3(-1.0), vec3(0u, 1u, 2u) == vec3(axis));
     }
     return sum;
 }
