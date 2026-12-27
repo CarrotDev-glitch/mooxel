@@ -109,7 +109,8 @@ impl Transport {
         if self.state() != State::Playing {
             return;
         }
-        for pair in out.chunks_exact_mut(2) {
+        let (pairs, _) = out.as_chunks_mut::<2>();
+        for pair in pairs {
             if self.position >= self.length {
                 self.pause();
                 break;

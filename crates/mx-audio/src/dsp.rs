@@ -283,8 +283,7 @@ impl Fft {
 
     fn run(&self, re: &mut [f64], im: &mut [f64], inverse: bool) {
         let n = self.rev.len();
-        for i in 0..n {
-            let j = self.rev[i];
+        for (i, &j) in self.rev.iter().enumerate() {
             if j > i {
                 re.swap(i, j);
                 im.swap(i, j);

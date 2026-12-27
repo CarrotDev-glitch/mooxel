@@ -37,9 +37,10 @@ impl Stereo {
     }
 
     pub fn from_interleaved(samples: &[f32]) -> Self {
+        let (frames, _) = samples.as_chunks::<2>();
         Self {
-            left: samples.chunks_exact(2).map(|s| s[0]).collect(),
-            right: samples.chunks_exact(2).map(|s| s[1]).collect(),
+            left: frames.iter().map(|s| s[0]).collect(),
+            right: frames.iter().map(|s| s[1]).collect(),
         }
     }
 }
