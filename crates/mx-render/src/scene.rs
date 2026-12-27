@@ -100,22 +100,24 @@ impl<'a> Scene<'a> {
         serde_json::from_str(&self.data(layer, attr)?).ok()
     }
 
+    /// Whether the layer is `display: none`, from its CSS or the layer panel. Such a layer is empty even as a matte.
+    fn removed(&self, layer: &Layer, styles: &BTreeMap<String, String>) -> bool {
+        styles.get("display").is_some_and(|s| s == "none")
+            || self.project.format == Format::Project
+                && self
+                    .project
+                    .state("t", &LayerId("m".into()))
+                    .and_then(|m| m[&layer.id.0]["visible"].as_bool())
+                    == Some(false)
+    }
+
     /// Whether the editor's layer panel, track switches or CSS hide the layer at any time.
     fn hidden(&self, layer: &Layer, styles: &BTreeMap<String, String>) -> bool {
-        let is = |k: &str, v: &str| styles.get(k).is_some_and(|s| s == v);
-        if is("display", "none") || is("visibility", "hidden") {
+        if self.removed(layer, styles) || styles.get("visibility").is_some_and(|s| s == "hidden") {
             return true;
         }
         if self.project.format != Format::Project {
             return false;
-        }
-        if self
-            .project
-            .state("t", &LayerId("m".into()))
-            .and_then(|m| m[&layer.id.0]["visible"].as_bool())
-            == Some(false)
-        {
-            return true;
         }
         let tracks = self.doc().and_then(|d| d["p1"]["trk"].as_object());
         let on = |v: &Value| v.as_bool() == Some(true) || v.as_f64().is_some_and(|v| v != 0.0);
@@ -220,12 +222,18 @@ impl<'a> Scene<'a> {
                 transform = vec![style::Transform::Rotate(angle), style::Transform::Scale(scaled.unwrap_or(1.0))];
             }
         }
+        // The editor's anchor point tool sets this and moves the box to match.
+        let pivot = css::transform_origin(get("transform-origin"), size).unwrap_or_else(|e| {
+            self.skip(layer, &e);
+            None
+        });
         let opacity = key("opacity").map(|v| v / 100.0).or_else(|| opacity.parse().ok()).unwrap_or(1.0);
         Ok(Some(Layout {
             origin: origin.map(|v| v * self.px),
             size: size.map(|v| v * self.px),
             css_size: size,
             transform,
+            pivot,
             opacity: opacity.clamp(0.0, 1.0),
         }))
     }
@@ -292,7 +300,9 @@ impl<'a> Scene<'a> {
     /// Draws one layer on a canvas-sized frame: everything but its blend mode. `None` if nothing shows.
     fn draw(&mut self, layer: &Layer, depth: usize) -> Result<Option<Frame>, String> {
         let styles = self.project.style(&layer.id).map_err(|e| e.to_string())?;
-        if !self.visible_now(layer) {
+        // A matte source (depth above 0) is drawn whether or not its clip is running, as in the editor, which
+        // only hides such a layer with `visibility` and overrides that for the matte picture.
+        if depth == 0 && !self.visible_now(layer) || self.removed(layer, &styles) {
             return Ok(None);
         }
         let Some(mut layout) = self.layout(layer, &styles)? else {
@@ -387,6 +397,7 @@ impl<'a> Scene<'a> {
         let element = style::Style {
             opacity: Some(layout.opacity),
             transform: layout.transform,
+            origin: layout.pivot,
             ..Default::default()
         };
         let place = Placement {
@@ -485,6 +496,7 @@ impl<'a> Scene<'a> {
                     return Err("gradient background without stops".into());
                 }
                 let gradient = css::Gradient {
+                    corner: None,
                     radial: false,
                     ellipse: false,
                     angle: bg["angle"].as_f64().unwrap_or(180.0),
@@ -523,6 +535,8 @@ struct Layout {
     size: [f64; 2],
     css_size: [f64; 2],
     transform: Vec<style::Transform>,
+    /// Transform origin in percent of the box.
+    pivot: Option<[f64; 2]>,
     opacity: f64,
 }
 

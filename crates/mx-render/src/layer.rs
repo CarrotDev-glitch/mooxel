@@ -85,15 +85,13 @@ fn parameters(style: &Style, inverse: [f64; 9], w: f64, h: f64, inset: [f64; 2])
             sides: [t, r, b, l],
             round,
         }) => {
-            let values = [
-                l / 100.0 * w,
-                t / 100.0 * h,
-                w - r / 100.0 * w,
-                h - b / 100.0 * h,
-                round / 100.0 * w.min(h),
-            ];
+            let [x0, y0, x1, y1] = [l / 100.0 * w, t / 100.0 * h, w - r / 100.0 * w, h - b / 100.0 * h];
+            // As in CSS, a percentage radius is of the box, each way, and radii that do not fit shrink together.
+            let (rx, ry) = (round / 100.0 * w, round / 100.0 * h);
+            let fit = ((x1 - x0) / (2.0 * rx)).min((y1 - y0) / (2.0 * ry)).clamp(0.0, 1.0);
+            let fit = if rx > 0.0 && ry > 0.0 { fit } else { 0.0 };
             p[13] = 1.0;
-            p[14..19].copy_from_slice(&values);
+            p[14..20].copy_from_slice(&[x0, y0, x1, y1, rx * fit, ry * fit]);
         }
         Some(Clip::Circle(r)) => {
             let r = r / 100.0 * w.hypot(h) / std::f64::consts::SQRT_2;

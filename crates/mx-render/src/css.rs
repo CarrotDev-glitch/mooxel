@@ -84,6 +84,9 @@ pub fn colour(s: &str) -> Result<Rgba, String> {
         return Ok([channel(r), channel(g), channel(b), 1.0]);
     }
     let (name, args) = function(s).ok_or_else(bad)?;
+    if name == "hsl" || name == "hsla" {
+        return hsl(args).ok_or_else(bad);
+    }
     if name != "rgb" && name != "rgba" {
         return Err(bad());
     }
@@ -97,6 +100,30 @@ pub fn colour(s: &str) -> Result<Rgba, String> {
         [r, g, b, a] => Ok([r / 255.0, g / 255.0, b / 255.0, a.clamp(0.0, 1.0)]),
         _ => Err(bad()),
     }
+}
+
+/// The arguments of `hsl()`: hue in degrees, saturation and lightness in percent, and an optional alpha.
+fn hsl(args: &str) -> Option<Rgba> {
+    let v: Vec<&str> = args
+        .split(|c: char| c == ',' || c == '/' || c.is_whitespace())
+        .filter(|p| !p.is_empty())
+        .collect();
+    if !(3..=4).contains(&v.len()) {
+        return None;
+    }
+    let number = |s: &str| s.parse::<f32>().ok().filter(|v| v.is_finite());
+    let percent = |s: &str| s.strip_suffix('%').and_then(number).map(|v| (v / 100.0).clamp(0.0, 1.0));
+    let hue = number(v[0].trim_end_matches("deg"))?.rem_euclid(360.0);
+    let (s, l) = (percent(v[1])?, percent(v[2])?);
+    let alpha = match v.get(3) {
+        Some(a) => percent(a).or_else(|| number(a))?.clamp(0.0, 1.0),
+        None => 1.0,
+    };
+    let channel = |n: f32| {
+        let k = (n + hue / 30.0) % 12.0;
+        l - s * l.min(1.0 - l) * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)
+    };
+    Some([channel(0.0), channel(8.0), channel(4.0), alpha])
 }
 
 /// A number with an optional `px`.
@@ -119,6 +146,8 @@ pub struct Gradient {
     pub ellipse: bool,
     /// CSS angle in degrees.
     pub angle: f64,
+    /// `to <corner>`: the corner's horizontal and vertical direction. The angle then depends on the box.
+    pub corner: Option<[f64; 2]>,
     /// Position in 0..=1 and colour.
     pub stops: Vec<(f64, Rgba)>,
 }
@@ -134,6 +163,7 @@ pub fn gradient(s: &str) -> Result<Gradient, String> {
         _ => return Err(bad()),
     };
     let mut angle = 180.0;
+    let mut corner = None;
     let ellipse = radial && !parts.first().is_some_and(|p| p.starts_with("circle"));
     if let Some(first) = parts.first() {
         if radial && (first.starts_with("circle") || first.starts_with("ellipse")) {
@@ -146,8 +176,17 @@ pub fn gradient(s: &str) -> Result<Gradient, String> {
                 "to left" => Some(270.0),
                 v => v.strip_suffix("deg").and_then(|v| v.parse().ok()),
             };
+            corner = match *first {
+                "to top right" | "to right top" => Some([1.0, -1.0]),
+                "to bottom right" | "to right bottom" => Some([1.0, 1.0]),
+                "to bottom left" | "to left bottom" => Some([-1.0, 1.0]),
+                "to top left" | "to left top" => Some([-1.0, -1.0]),
+                _ => None,
+            };
             if let Some(a) = named {
                 angle = a;
+            }
+            if named.is_some() || corner.is_some() {
                 parts.remove(0);
             }
         }
@@ -156,8 +195,22 @@ pub fn gradient(s: &str) -> Result<Gradient, String> {
     for part in &parts {
         let w = words(part);
         let colour = colour(w.first().ok_or_else(bad)?)?;
-        let at = w.get(1).and_then(|p| p.strip_suffix('%')).and_then(|p| p.parse::<f64>().ok());
-        stops.push((at.map(|a| a / 100.0), colour));
+        if w.len() > 3 {
+            return Err(bad());
+        }
+        // Only percentages (and a bare 0) can be placed without knowing the box; anything else is reported.
+        let position = |p: &&str| match p.strip_suffix('%') {
+            Some(v) => v.parse::<f64>().map(|v| Some(v / 100.0)).map_err(|_| bad()),
+            None if *p == "0" || *p == "0px" => Ok(Some(0.0)),
+            None => Err(bad()),
+        };
+        if w.len() == 1 {
+            stops.push((None, colour));
+        }
+        // `red 10% 20%` is two stops of one colour.
+        for p in &w[1..] {
+            stops.push((position(p)?, colour));
+        }
     }
     if stops.len() < 2 {
         return Err(bad());
@@ -188,11 +241,20 @@ pub fn gradient(s: &str) -> Result<Gradient, String> {
         radial,
         ellipse,
         angle,
+        corner,
         stops: out,
     })
 }
 
 impl Gradient {
+    /// The CSS angle in degrees for a `w` x `h` box. For a corner, the other two corners share a colour.
+    pub fn angle_in(&self, w: f64, h: f64) -> f64 {
+        match self.corner {
+            Some([x, y]) => (x * h).atan2(-y * w).to_degrees(),
+            None => self.angle,
+        }
+    }
+
     /// Colour at a pixel of a `w` x `h` box.
     pub fn at(&self, x: f64, y: f64, w: f64, h: f64) -> Rgba {
         let t = if self.ellipse {
@@ -200,7 +262,7 @@ impl Gradient {
         } else if self.radial {
             (x - w / 2.0).hypot(y - h / 2.0) / (w / 2.0).hypot(h / 2.0).max(1e-9)
         } else {
-            let (s, c) = self.angle.to_radians().sin_cos();
+            let (s, c) = self.angle_in(w, h).to_radians().sin_cos();
             let length = (w * s).abs() + (h * c).abs();
             0.5 + ((x - w / 2.0) * s - (y - h / 2.0) * c) / length.max(1e-9)
         };
@@ -328,6 +390,32 @@ pub fn filters(s: &str) -> Result<Vec<ElementFilter>, String> {
         .collect()
 }
 
+/// `transform-origin` as percentages of the box. A third (z) value has no effect on a flat layer.
+pub fn transform_origin(s: &str, size: [f64; 2]) -> Result<Option<[f64; 2]>, String> {
+    let mut parts = words(s.trim());
+    if parts.is_empty() {
+        return Ok(None);
+    }
+    // Keywords may come in either order.
+    if matches!(parts[0], "top" | "bottom") || matches!(parts.get(1), Some(&("left" | "right"))) {
+        if parts.len() == 1 {
+            parts.insert(0, "center");
+        } else {
+            parts.swap(0, 1);
+        }
+    }
+    let percent = |i: usize| match parts.get(i).copied() {
+        None | Some("center") => Some(50.0),
+        Some("left" | "top") => Some(0.0),
+        Some("right" | "bottom") => Some(100.0),
+        Some(v) => length(v, size[i]).map(|v| v / size[i].max(1e-9) * 100.0),
+    };
+    match (percent(0), percent(1)) {
+        (Some(x), Some(y)) => Ok(Some([x, y])),
+        _ => Err(format!("unsupported transform-origin: {s}")),
+    }
+}
+
 /// A 2D `transform` value for a box of `size` CSS pixels. Translations become percentages of the box.
 pub fn transforms(s: &str, size: [f64; 2]) -> Result<Vec<Transform>, String> {
     let s = s.trim();
@@ -363,6 +451,21 @@ pub fn transforms(s: &str, size: [f64; 2]) -> Result<Vec<Transform>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_hsl_corners_and_double_positions() {
+        assert_eq!(colour("hsl(0, 100%, 50%)").unwrap(), [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(colour("hsla(120deg, 100%, 50%, 0.5)").unwrap(), [0.0, 1.0, 0.0, 0.5]);
+        assert!(colour("hsl(0, 1, 1)").is_err());
+        let g = gradient("linear-gradient(to top right, #000000, #ffffff)").unwrap();
+        // The top left and bottom right corners are both half way, whatever the box's shape.
+        assert!((g.at(0.0, 0.0, 200.0, 40.0)[0] - 0.5).abs() < 1e-6);
+        assert!((g.at(200.0, 40.0, 200.0, 40.0)[0] - 0.5).abs() < 1e-6);
+        assert!(g.at(200.0, 0.0, 200.0, 40.0)[0] > 0.999);
+        let hard = gradient("linear-gradient(red 0 50%, blue 50% 100%)").unwrap();
+        assert_eq!(hard.stops.iter().map(|s| s.0).collect::<Vec<_>>(), [0.0, 0.5, 0.5, 1.0]);
+        assert!(gradient("linear-gradient(red 10px, blue)").is_err());
+    }
 
     #[test]
     fn reads_the_forms_the_editor_writes() {

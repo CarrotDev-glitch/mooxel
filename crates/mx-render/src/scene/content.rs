@@ -345,8 +345,8 @@ fn draw_box(
         if fill.contains("gradient(") {
             match css::gradient(fill) {
                 Ok(g) => {
-                    if g.stops.len() > 3 {
-                        scene.skip(layer, "gradient stops after the third");
+                    if g.stops.len() > 8 {
+                        scene.skip(layer, "gradient stops after the eighth");
                     }
                     paint.gradient = if g.ellipse {
                         3
@@ -355,10 +355,12 @@ fn draw_box(
                     } else {
                         1
                     };
-                    paint.angle = g.angle.to_radians() as f32;
-                    let stop = |i: usize| g.stops[i.min(g.stops.len() - 1).min(2)];
+                    paint.angle = g.angle_in(region.box_size[0], region.box_size[1]).to_radians() as f32;
+                    let stop = |i: usize| g.stops[i.min(g.stops.len() - 1)];
                     (colour, paint.color1, paint.color2) = (stop(0).1, stop(1).1, stop(2).1);
                     paint.stops = [0, 1, 2].map(|i| stop(i).0 as f32);
+                    paint.more_colors = std::array::from_fn(|i| stop(i + 3).1);
+                    paint.more_stops = std::array::from_fn(|i| stop(i + 3).0 as f32);
                 }
                 Err(e) => scene.skip(layer, &e),
             }
@@ -472,6 +474,8 @@ fn grade(scene: &mut Scene, layer: &Layer, data: Option<&Value>, picture: Frame)
                 Timeline::default()
             }
         },
+        // A project that saved no colour data opens with the editor's defaults.
+        None if colour.is_none_or(Value::is_null) => Timeline::default(),
         // Projects from before colour management grade on the display values.
         None => {
             let legacy = colour
@@ -530,7 +534,17 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
     }
     let data = entry.get("data");
     let clip = scene.clips.get(&layer.id).copied();
-    let at = time::source_time(data, clip, scene.t, scene.media.duration(&layer.id));
+    // Only a matte source is drawn outside its clip. It holds the frame of the nearer end.
+    let shown = clip.map_or(scene.t, |c| {
+        if scene.t > c.end + 1e-3 {
+            c.end - 0.001
+        } else if scene.t < c.start - 1e-3 {
+            c.start
+        } else {
+            scene.t
+        }
+    });
+    let at = time::source_time(data, clip, shown, scene.media.duration(&layer.id));
     let Some(mut picture) = scene.media.frame(&layer.id, at)? else {
         let why = if kind == "video" {
             "video decoding is Phase 3"
@@ -594,7 +608,10 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
         }
         picture = scene.gpu.video_effects(&picture, stack, at, Part::Key, layer_mask.as_ref())?;
     }
-    picture = grade(scene, layer, data, picture)?;
+    // The editor grades video clips only, so a project-wide input space leaves stills alone.
+    if kind == "video" {
+        picture = grade(scene, layer, data, picture)?;
+    }
     if let Some(stack) = &stack {
         picture = scene.gpu.video_effects(&picture, stack, at, Part::Effects, layer_mask.as_ref())?;
     }

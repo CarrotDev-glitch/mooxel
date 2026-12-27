@@ -1,12 +1,43 @@
-# Mooxel port: Phase 2 handoff (27 December 2026, Windows shader fix)
+# Mooxel port: Phase 2 handoff (27 December 2026, review finished)
 
-Phase 2 (renderer and colour). **Next task: apply the fix below and confirm PR #3 passes on Windows.** The exit test is also not met:
-nothing new has been compared with editor frames.
+Phase 2 (renderer and colour). The code review is finished. **The exit test is not met:** nothing has been compared
+with editor frames, and the owner has said not to capture them. Next session: ask the owner whether to allow frame
+capture or to start Phase 3 with the exit test still open.
 Repository: https://github.com/CarrotDev-glitch/mooxel (public: cloning works without a login, pushing does not).
 
 ## Start of the next session
-Apply `phase2-fxc-fix.patch` to branch `phase2-shapes` (at `638cb2e`), push, and read both CI jobs of PR #3.
-It applies with `git apply phase2-fxc-fix.patch` and includes the two deletions. Do not merge until both jobs pass.
+Attach `Mooxel_full_slim_9.zip`.
+
+GitHub `phase2-shapes` (PR #3) was still at `ccca5a6` on 27 December. `repo/` is that commit plus everything under
+"Added after the Windows fix" and "Review finished". `phase2-next.patch` (zip root) holds the same changes. Tests,
+clippy and fmt pass on Linux (Rust 1.91.1). They have not run on GitHub CI.
+
+Owner actions pending:
+1. Apply `phase2-next.patch` (or copy `repo/` over the checkout), push, read both CI jobs, then merge PR #3.
+2. Decide on frame capture (see above).
+
+## Review finished (27 December, against `app-original.html`, by reading, no frames)
+| Found | Now |
+|---|---|
+| `transform-origin` (the editor's anchor point tool) was ignored, so such layers were misplaced | read, `%`, `px` and keywords |
+| `inset(... round n%)` used circular corners | elliptical, as CSS |
+| A matte source outside its clip gave an empty matte; the editor still draws it | drawn; `display: none` or hidden in the layer panel stays empty |
+| A project input space also changed still images; the editor grades video only | video only |
+| A project with no colour data used display grading; the editor opens it with its defaults | defaults |
+
+Each has a test. `layer.wgsl` changed and has not been compiled with FXC: read the Windows job.
+A matte video source outside its clip holds the frame of the nearer end; the editor shows whichever frame it last
+decoded, so this cannot be matched exactly.
+Filter matrices, filter order, `object-fit`, `object-position` and the 3D matrix order were read and left as they were.
+
+Seen, not changed:
+- `matrix()` in a layer's `transform` is not parsed (it is reported in `skipped`).
+- **Possible fault in `editor-save-fix/save.js`:** reopening restores `imgProps` / `vidProps` as data but never applies
+  them to the picture element, so fit, flip and the sliders may vanish in the editor. Read from the code, not run.
+  Do not capture frames from a reopened project until this is checked.
+
+Left in Phase 2: frame comparisons (exit test).
+Then Phase 3 (media, playback, audio): see `kit/Mooxel_Native_Port_Plan.md`.
 
 ## The Windows failure (fixed locally, not yet run on Windows CI)
 - `videofx.wgsl`: FXC aborted with an internal compiler error on the single 16-pass shader. It is now one module per
@@ -23,6 +54,14 @@ It applies with `git apply phase2-fxc-fix.patch` and includes the two deletions.
 Generate HLSL with naga 31 (`hlsl-out`, shader model 5.1, `fake_missing_bindings`), then call `D3DCompile` from a small
 mingw program under Wine with `WINEDLLOVERRIDES=d3dcompiler_47=n`. The DLL is in the Electron win32-x64 zip on GitHub.
 Run `wine64` under `env -i`, or it crashes in this sandbox.
+
+## Added after the Windows fix (27 December, on top of `ccca5a6`)
+- `hsl()`/`hsla()`, `to <corner>` gradients and `red 10% 20%` stops are supported. Box gradients paint up to eight
+  stops (was three). A stop position that is not a percentage or 0 is now reported instead of being spread evenly.
+- `tests/scene.rs` shares one `Gpu`: it crashed once with SIGSEGV on the Linux `pull_request` job while the `push` job
+  of the same code passed. The cause is a guess (many devices at once on Mesa) and was not reproduced.
+- Windows CI passed at `ccca5a6`. `--no-fail-fast` is not in `ci.yml` there: the push login lacks `workflow` scope.
+- `rects.wgsl` compiles under FXC. No editor frames were compared.
 
 ## Done
 - `mx-render`: headless wgpu 31, readback, max-channel comparison, golden tests in CI (Mesa Vulkan on Linux).
@@ -113,17 +152,13 @@ without `vOut` cannot be placed correctly.
 
 ## Left
 1. Frame comparisons for blend, grade, effects, masks, transitions and the items above (on hold: no frame capture).
-2. Not reviewed in this pass: the box transform and filter path (`layer.rs`, `style`), the grade wiring in
-   `scene/content.rs`, `object-fit`.
-3. Seen, not checked: a matte source outside its own clip range gives an empty matte here; the editor may still draw
-   it. `to top right` gradients and `hsl()` colours are reported as unsupported.
 - **Exit (not met):** still frames, transitions included, match the HTML editor within tolerance, with CI passing
-  (Windows fix not yet confirmed, see above).
+  (Windows passed at `ccca5a6`).
 
 ### Not drawn
 Listed in `Rendered::skipped`: text, buttons and icons (Phase 6); 3D (Phase 9); video pictures until a `MediaSource`
 supplies them (Phase 3); stabiliser; layer warp, puppet, mesh warp, liquify (Phase 8); groups, compositions, effect
-layers, multicam; gradient stops after the third.
+layers, multicam; gradient stops after the eighth.
 Neither format stores an image or video background: the editor saves them as transparent.
 
 Notes: `style_layer` takes `px`, output pixels per CSS pixel; what the editor's export uses for blur and perspective

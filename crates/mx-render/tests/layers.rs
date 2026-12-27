@@ -170,3 +170,25 @@ fn shadow_glow_blur_and_key() {
     assert_eq!(at(&gpu.key(&solid([0, 255, 0, 255]), key).unwrap(), 3, 3)[3], 0);
     assert_eq!(at(&gpu.key(&solid(RED), key).unwrap(), 3, 3), RED);
 }
+
+#[test]
+fn rounded_inset_corners_are_elliptical_on_a_wide_box() {
+    let gpu = Gpu::new().unwrap();
+    let frame = Frame {
+        width: 200,
+        height: 100,
+        rgba: [255, 0, 0, 255].repeat(200 * 100),
+    };
+    let style = Style {
+        clip: Some(Clip::Inset {
+            sides: [0.0; 4],
+            round: 50.0,
+        }),
+        ..Style::default()
+    };
+    // Half the width and half the height make the whole box one ellipse.
+    let out = gpu.style_layer(&frame, &style, 1.0).unwrap();
+    assert_eq!(at(&out, 20, 15)[3], 0);
+    assert_eq!(at(&out, 60, 10)[3], 255);
+    assert_eq!(at(&out, 3, 50)[3], 255);
+}

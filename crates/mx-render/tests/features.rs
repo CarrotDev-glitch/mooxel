@@ -265,7 +265,7 @@ fn an_embedded_still_is_decoded_and_drawn() {
 
 #[test]
 fn what_is_dropped_is_listed() {
-    let styled = "background: #ff0000; box-shadow: 0 0 4px hsl(0, 0%, 0%);";
+    let styled = "background: #ff0000; box-shadow: 0 0 4px lab(0% 0 0);";
     let doc = project(json!([shape("a", styled, json!({}))]), json!({}), json!({}));
     assert_eq!(render(&doc, 0.0).skipped.len(), 1);
     // One outer shadow with a comma inside its colour is nothing to report.

@@ -8,6 +8,7 @@ use mx_render::{
     Frame, Gpu,
 };
 use serde_json::{json, Value};
+use std::sync::OnceLock;
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 const WHITE: [u8; 4] = [255, 255, 255, 255];
@@ -28,12 +29,15 @@ impl MediaSource for Halves {
     }
 }
 
+/// One device for the whole file. Tests that each opened their own crashed (SIGSEGV) once on Linux CI.
+fn gpu() -> &'static Gpu {
+    static GPU: OnceLock<Gpu> = OnceLock::new();
+    GPU.get_or_init(|| Gpu::new().unwrap())
+}
+
 fn render(doc: &Value, t: f64) -> Rendered {
     let project = mx_import::import(&doc.to_string()).unwrap();
-    Gpu::new()
-        .unwrap()
-        .render(&project, t, 560, 315, Options::default(), &Halves)
-        .unwrap()
+    gpu().render(&project, t, 560, 315, Options::default(), &Halves).unwrap()
 }
 
 fn pixel(out: &Rendered, x: usize, y: usize) -> [u8; 4] {
@@ -82,7 +86,7 @@ fn clip(id: &str, data: Value) -> Value {
 
 #[test]
 fn every_sample_project_renders() {
-    let gpu = Gpu::new().unwrap();
+    let gpu = gpu();
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../mx-import/tests/data");
     let mut count = 0;
     for entry in std::fs::read_dir(folder).unwrap() {
@@ -331,4 +335,83 @@ fn a_matte_source_is_hidden_unless_told_otherwise() {
         let out = render(&project(json!([small, big]), &[], json!({})), 0.0);
         near(pixel(&out, 270, 120), seen, 1);
     }
+}
+
+#[test]
+fn a_box_gradient_paints_every_stop() {
+    let fill = "background: linear-gradient(90deg, #000000 0%, #000000 20%, #ff0000 40%, #00ff00 60%, #0000ff 80%, #ffffff 100%);";
+    let out = render(&project(json!([shape("a", fill, json!({}))]), &[], json!({})), 0.0);
+    assert!(out.skipped.is_empty(), "{:?}", out.skipped);
+    // The box runs from 100 to 200, so these sit on the third to fifth stops.
+    near(pixel(&out, 140, 150), RED, 8);
+    near(pixel(&out, 160, 150), [0, 255, 0, 255], 8);
+    near(pixel(&out, 180, 150), [0, 0, 255, 255], 8);
+}
+
+#[test]
+fn a_transform_turns_about_the_anchor_point() {
+    // Doubled about its top left corner, the box covers 100 to 300 each way. About its centre it would be 50 to 250.
+    for origin in ["0% 0%", "0px 0px", "left top", "top left"] {
+        let out = drawn(
+            &format!("background: #ff0000; transform: scale(2); transform-origin: {origin};"),
+            json!({}),
+        );
+        near(pixel(&out, 290, 290), RED, 1);
+        near(pixel(&out, 75, 150), WHITE, 0);
+    }
+}
+
+#[test]
+fn a_matte_source_outside_its_clip_still_cuts() {
+    let matte = r#"[{"u":"t","s":"small","m":"a"}]"#;
+    let big = shape("a", "background: #ff0000;", json!({ "mfMatte": matte }));
+    let small = |css: &str| json!({"id": "small", "type": "rectangle", "css": format!("left: 100px; top: 100px; width: 40px; height: 40px; background: #0000ff; {css}"), "data": {}});
+    let doc = |css: &str| project(json!([big, small(css)]), &[("small", 3.0, 6.0)], json!({}));
+    let out = render(&doc(""), 1.0);
+    near(pixel(&out, 120, 120), RED, 2);
+    near(pixel(&out, 180, 180), WHITE, 0);
+    // `display: none` empties the matte.
+    near(pixel(&render(&doc("display: none;"), 1.0), 120, 120), WHITE, 0);
+}
+
+/// A mid grey picture: saturated test colours clip back to themselves through most grades.
+struct Grey;
+
+impl MediaSource for Grey {
+    fn frame(&self, _: &LayerId, _: f64) -> Result<Option<Frame>, String> {
+        let rgba = [100, 100, 100, 255].repeat(40 * 20);
+        Ok(Some(Frame {
+            width: 40,
+            height: 20,
+            rgba,
+        }))
+    }
+}
+
+/// The middle of a grey clip, with nothing left out.
+fn grey(doc: &Value) -> [u8; 4] {
+    let project = mx_import::import(&doc.to_string()).unwrap();
+    let out = gpu().render(&project, 0.0, 560, 315, Options::default(), &Grey).unwrap();
+    assert_eq!(out.skipped, Vec::<String>::new());
+    pixel(&out, 200, 150)
+}
+
+#[test]
+fn a_project_input_space_grades_video_but_not_stills() {
+    let extra = json!({"p1": {"color": {"cm": {"dcs": "slog3"}}}});
+    let video = clip("c", json!({}));
+    let mut still = video.clone();
+    still["media"]["kind"] = json!("image");
+    assert_ne!(grey(&project(json!([video]), &[], extra.clone()))[0], 100);
+    near(grey(&project(json!([still]), &[], extra)), [100, 100, 100, 255], 1);
+}
+
+#[test]
+fn a_project_without_colour_data_grades_with_the_defaults() {
+    let video = clip("c", json!({"vGrade": r#"{"con":0.8}"#}));
+    let at = |extra: Value| grey(&project(json!([video]), &[], extra));
+    let defaults = json!({"p1": {"color": {"cm": {"ws": "dwg", "out": "rec709"}}}});
+    let display = json!({"p1": {"color": {"cm": {"ws": "display", "out": "rec709"}}}});
+    assert_eq!(at(json!({})), at(defaults));
+    assert_ne!(at(json!({})), at(display));
 }

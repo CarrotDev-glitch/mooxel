@@ -43,9 +43,12 @@ fn inside(at: vec2<f32>) -> bool {
         if at.x < lo.x || at.y < lo.y || at.x >= hi.x || at.y >= hi.y {
             return false;
         }
-        let r = min(p[18], 0.5 * min(hi.x - lo.x, hi.y - lo.y));
-        let d = max(max(lo + r - at, at - (hi - r)), vec2(0.0));
-        return dot(d, d) <= r * r;
+        let r = vec2(p[18], p[19]);
+        if r.x <= 0.0 || r.y <= 0.0 {
+            return true;
+        }
+        let d = max(max(lo + r - at, at - (hi - r)), vec2(0.0)) / r;
+        return dot(d, d) <= 1.0;
     }
     if kind == 2u {
         let d = (at - vec2(p[14], p[15])) / max(vec2(p[16], p[17]), vec2(1e-6));

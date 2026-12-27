@@ -23,6 +23,9 @@ pub struct Style {
     pub color1: [f32; 4],
     pub color2: [f32; 4],
     pub stops: [f32; 3],
+    /// Stops four to eight. With a gradient, unused ones repeat the last stop.
+    pub more_colors: [[f32; 4]; 5],
+    pub more_stops: [f32; 5],
     /// Offset x, offset y, standard deviation.
     pub shadow: [f32; 3],
     pub shadow_color: [f32; 4],
@@ -52,8 +55,11 @@ impl Gpu {
             data.extend(y.shadow_color);
             data.extend([1.0 - y.transparency, y.border, 0.0, 0.0]);
             data.extend(y.border_color);
+            data.extend(y.more_colors.iter().flatten());
+            data.extend(y.more_stops);
+            data.extend([0.0; 3]);
         }
-        data.resize(4 + MAX * 44, 0.0);
+        data.resize(4 + MAX * 72, 0.0);
         let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
         let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,

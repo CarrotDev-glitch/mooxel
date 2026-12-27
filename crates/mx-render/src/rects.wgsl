@@ -10,6 +10,10 @@ struct Layer {
     shade: vec4<f32>,
     edge: vec4<f32>,
     edge_color: vec4<f32>,
+    // Stops four to eight and their positions (more_at.x, then more_end.x onwards).
+    more: array<vec4<f32>, 5>,
+    more_at: vec4<f32>,
+    more_end: vec4<f32>,
 }
 
 struct Scene {
@@ -87,7 +91,12 @@ fn fill(l: Layer, p: vec2<f32>) -> vec4<f32> {
         return l.color;
     }
     let first = mix(premultiplied(l.color), premultiplied(l.color1), clamp((u - l.stops.x) / max(l.stops.y - l.stops.x, 1e-5), 0.0, 1.0));
-    let mixed = mix(first, premultiplied(l.color2), clamp((u - l.stops.y) / max(l.stops.z - l.stops.y, 1e-5), 0.0, 1.0));
+    var mixed = mix(first, premultiplied(l.color2), clamp((u - l.stops.y) / max(l.stops.z - l.stops.y, 1e-5), 0.0, 1.0));
+    let at = array<f32, 6>(l.stops.z, l.more_at.x, l.more_at.y, l.more_at.z, l.more_at.w, l.more_end.x);
+    let more = array<vec4<f32>, 5>(l.more[0], l.more[1], l.more[2], l.more[3], l.more[4]);
+    for (var i = 0; i < 5; i++) {
+        mixed = mix(mixed, premultiplied(more[i]), clamp((u - at[i]) / max(at[i + 1] - at[i], 1e-5), 0.0, 1.0));
+    }
     return vec4(mixed.rgb / max(mixed.a, 1e-5), mixed.a);
 }
 
