@@ -52,8 +52,6 @@ pub fn decode_audio(tools: &Tools, path: &Path) -> Result<Vec<f32>, String> {
     if !child.wait().map_err(|e| e.to_string())?.success() {
         return Err("ffmpeg could not decode the audio".into());
     }
-    Ok(bytes
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        .collect())
+    let (samples, _) = bytes.as_chunks::<4>();
+    Ok(samples.iter().map(|sample| f32::from_le_bytes(*sample)).collect())
 }
