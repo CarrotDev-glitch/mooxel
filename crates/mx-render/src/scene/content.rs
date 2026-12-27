@@ -406,7 +406,9 @@ fn draw_box(
         height: region.size.1 as usize,
         data: drawn
             .rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| [p[0], p[1], p[2], p[3]].map(|v| f32::from(v) / 255.0))
             .collect(),
     };

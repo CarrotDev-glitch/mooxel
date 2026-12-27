@@ -80,8 +80,8 @@ pub fn unpack_lut(value: &Value) -> Result<(String, Lut), String> {
         return Err("LUT data has the wrong length".into());
     }
     let mut rgba = Vec::with_capacity(entries * 4);
-    for texel in bytes.chunks_exact(6) {
-        for c in texel.chunks_exact(2) {
+    for texel in bytes.as_chunks::<6>().0 {
+        for c in texel.as_chunks::<2>().0 {
             rgba.push(f32::from(u16::from_le_bytes([c[0], c[1]])) / 65535.0);
         }
         rgba.push(1.0);

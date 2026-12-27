@@ -59,7 +59,9 @@ impl Buffer {
     pub fn from_frame(frame: &Frame) -> Self {
         let data = frame
             .rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| premultiply([p[0], p[1], p[2], p[3]].map(|v| f32::from(v) / 255.0)))
             .collect();
         Self {
