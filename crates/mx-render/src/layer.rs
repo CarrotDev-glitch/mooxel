@@ -1,5 +1,6 @@
 //! Draws a styled layer and stacks layers with blend modes. Frames hold straight (not premultiplied) alpha.
 
+use crate::pass::Image;
 use crate::style::{Clip, Filter, Shape, Style, Transform};
 use crate::{Frame, Gpu};
 
@@ -186,17 +187,20 @@ impl Gpu {
 
     /// Like [`Gpu::style_layer`], for a box that sits somewhere on a larger canvas.
     pub fn place(&self, frame: &Frame, style: &Style, px: f64, place: Placement, out: (u32, u32)) -> Result<Frame, String> {
-        let mut current = None::<Frame>;
+        self.download(&self.place_image(&self.upload(frame)?, style, px, place, out)?)
+    }
+
+    pub(crate) fn place_image(&self, image: &Image, style: &Style, px: f64, place: Placement, out: (u32, u32)) -> Result<Image, String> {
+        let mut current = image.clone();
         let mut inset = place.inset;
         let mut colour: Vec<f32> = Vec::new();
-        let flush = |current: &mut Option<Frame>, colour: &mut Vec<f32>| -> Result<(), String> {
+        let flush = |current: &mut Image, colour: &mut Vec<f32>| -> Result<(), String> {
             if colour.is_empty() {
                 return Ok(());
             }
-            let input = current.as_ref().unwrap_or(frame);
             let mut p = vec![(colour.len() / 2) as f32];
             p.append(colour);
-            *current = Some(self.pass(include_str!("filter.wgsl"), input.width, input.height, &[input], &[&p])?);
+            *current = self.run(include_str!("filter.wgsl"), current.width, current.height, &[current], &[&p])?;
             Ok(())
         };
         for f in &style.filter {
@@ -204,10 +208,9 @@ impl Gpu {
                 Filter::Blur(r) => {
                     if r * px > 0.05 {
                         flush(&mut current, &mut colour)?;
-                        let input = current.as_ref().unwrap_or(frame);
-                        let (blurred, added) = self.gaussian_padded(input, r * px)?;
+                        let (blurred, added) = self.gaussian_padded(&current, r * px)?;
                         inset = inset.map(|v| v + f64::from(added));
-                        current = Some(blurred);
+                        current = blurred;
                     }
                     continue;
                 }
@@ -222,7 +225,6 @@ impl Gpu {
             colour.extend([kind, amount as f32]);
         }
         flush(&mut current, &mut colour)?;
-        let source = current.as_ref().unwrap_or(frame);
         let [w, h] = place.size;
         match inverse_homography(style, w, h, px) {
             Some(mut inverse) => {
@@ -232,13 +234,9 @@ impl Gpu {
                     row[2] -= row[0] * x + row[1] * y;
                 }
                 let p = parameters(style, inverse, w, h, inset);
-                self.pass(include_str!("layer.wgsl"), out.0, out.1, &[source], &[&p])
+                self.run(include_str!("layer.wgsl"), out.0, out.1, &[&current], &[&p])
             }
-            None => Ok(Frame {
-                width: out.0,
-                height: out.1,
-                rgba: vec![0; (out.0 * out.1 * 4) as usize],
-            }),
+            None => self.cleared(out.0, out.1, [0; 4]),
         }
     }
 

@@ -1,7 +1,8 @@
 //! What is inside a layer's box: a painted shape, a path, or a media picture with its grade and video effects.
 
 use super::{boxes, time, Scene};
-use crate::buffer::{over, premultiply, rounded_coverage, Buffer};
+use crate::buffer::{over, premultiply, Buffer};
+use crate::pass::Image;
 use crate::rects::{Rect, Style as Paint};
 use crate::{css, layer_fx, mask, path, style, Frame, Part};
 use mx_color::cube::Lut;
@@ -20,6 +21,12 @@ pub(super) struct Region {
     pub inset: [f64; 2],
     pub box_size: [f64; 2],
     pub css_size: [f64; 2],
+}
+
+/// A layer's content, premultiplied on the CPU or with straight alpha on the GPU.
+pub(super) enum Content {
+    Pixels(Buffer),
+    Image(Image),
 }
 
 /// Layer types that later phases draw.
@@ -233,7 +240,7 @@ pub(super) fn overflow(scene: &Scene, layer: &Layer, styles: &Styles) -> f64 {
     shadow.max(stroke)
 }
 
-/// Draws the content, with transition and rounded clip, as a premultiplied buffer the size of the region.
+/// Draws the content, with transition and rounded clip, the size of the region.
 /// `None` if there is nothing to show.
 pub(super) fn draw(
     scene: &mut Scene,
@@ -241,9 +248,9 @@ pub(super) fn draw(
     styles: &Styles,
     region: Region,
     masks: &mut Vec<mask::Mask>,
-) -> Result<Option<Buffer>, String> {
+) -> Result<Option<Content>, String> {
     if layer.extra.contains_key("media") {
-        return media(scene, layer, styles, region, masks);
+        return Ok(media(scene, layer, styles, region, masks)?.map(Content::Image));
     }
     let shape = match path_shape(scene, layer, styles) {
         Ok(shape) => shape,
@@ -268,7 +275,7 @@ pub(super) fn draw(
                 for (c, u) in buffer.data.iter_mut().zip(under.data) {
                     *c = over(*c, u);
                 }
-                Ok(Some(buffer))
+                Ok(Some(Content::Pixels(buffer)))
             }
             Err(e) => {
                 scene.skip(layer, &e);
@@ -276,7 +283,7 @@ pub(super) fn draw(
             }
         };
     }
-    draw_box(scene, layer, styles, region, shadows)
+    Ok(draw_box(scene, layer, styles, region, shadows)?.map(Content::Pixels))
 }
 
 fn paint_of(fill: &str, region: Region) -> Result<Box<dyn Fn(usize, usize) -> css::Rgba>, String> {
@@ -459,7 +466,7 @@ fn uses_layer_mask(stack: &Value) -> bool {
 }
 
 /// The clip's grade passes.
-fn grade(scene: &mut Scene, layer: &Layer, data: Option<&Value>, picture: Frame) -> Result<Frame, String> {
+fn grade(scene: &mut Scene, layer: &Layer, data: Option<&Value>, picture: Image) -> Result<Image, String> {
     let colour = scene.doc().map(|d| &d["p1"]["color"]);
     let text = data.and_then(|d| d["vGrade"].as_str()).filter(|s| !s.is_empty());
     let stored: Option<Value> = match text {
@@ -521,12 +528,30 @@ fn grade(scene: &mut Scene, layer: &Layer, data: Option<&Value>, picture: Frame)
     }
     let mut current = picture;
     for node in nodes {
-        current = scene.gpu.grade(&current, &node)?;
+        current = scene.gpu.grade_image(&current, &node)?;
     }
     Ok(current)
 }
 
-fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, masks: &mut Vec<mask::Mask>) -> Result<Option<Buffer>, String> {
+/// Halves a picture until the GPU can hold it.
+fn shrink_to(mut picture: Frame, limit: u32) -> Frame {
+    while picture.width.max(picture.height) > limit {
+        let (w, h) = (picture.width as usize, picture.height as usize);
+        let source = Buffer::from_frame(&picture);
+        let mut half = Buffer::new(w.div_ceil(2), h.div_ceil(2));
+        for y in 0..half.height {
+            for x in 0..half.width {
+                let at = |dx: usize, dy: usize| source.data[(2 * y + dy).min(h - 1) * w + (2 * x + dx).min(w - 1)];
+                let four = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+                half.data[y * half.width + x] = std::array::from_fn(|i| four.iter().map(|c| c[i]).sum::<f32>() / 4.0);
+            }
+        }
+        picture = half.to_frame();
+    }
+    picture
+}
+
+fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, masks: &mut Vec<mask::Mask>) -> Result<Option<Image>, String> {
     let entry = &layer.extra["media"];
     let kind = entry["kind"].as_str().unwrap_or("");
     if kind == "audio" {
@@ -545,9 +570,9 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
         }
     });
     let at = time::source_time(data, clip, shown, scene.media.duration(&layer.id));
-    let Some(mut picture) = scene.media.frame(&layer.id, at)? else {
+    let Some(picture) = scene.media.frame(&layer.id, at)? else {
         let why = if kind == "video" {
-            "video decoding is Phase 3"
+            "no decoder supplied for this video"
         } else {
             "no picture for this clip"
         };
@@ -568,8 +593,13 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
         .or(styles.get("object-fit").map(String::as_str))
         .unwrap_or("contain");
     let px = scene.px;
-    let size = [f64::from(picture.width), f64::from(picture.height)];
+    let (w, h) = scene.media.natural_size(&layer.id).unwrap_or((picture.width, picture.height));
+    let size = [f64::from(w), f64::from(h)];
     let (scale, offset) = fit(mode, size, region.box_size, [number("px", 50.0), number("py", 50.0)], px);
+    let picture = shrink_to(picture, scene.gpu.max_side());
+    // Picture pixels to stored pixels; 1 unless the picture was too large for the GPU.
+    let stored = [f64::from(picture.width) / size[0], f64::from(picture.height) / size[1]];
+    let mut picture = scene.gpu.upload(&picture)?;
 
     let stack = data
         .and_then(|d| d.get("vFx"))
@@ -587,6 +617,7 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
         if uses_layer_mask(stack) {
             // The clip's masks become the effect's region, measured on the picture, and no longer cut the layer.
             let own = std::mem::take(masks);
+            let scale = [0, 1].map(|i| scale[i] / stored[i]);
             let in_picture: Vec<mask::Mask> = own
                 .into_iter()
                 .map(|mut m| {
@@ -597,54 +628,57 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
                 .collect();
             let boxed = [0, 1].map(|i| region.box_size[i] / scale[i]);
             let from = [0, 1].map(|i| -offset[i] / scale[i]);
-            layer_mask = mask::coverage_in(&in_picture, boxed, from, picture.width, picture.height).map(|cover| Frame {
-                width: picture.width,
-                height: picture.height,
-                rgba: cover
-                    .iter()
-                    .flat_map(|c| [255, 255, 255, (c.clamp(0.0, 1.0) * 255.0).round() as u8])
-                    .collect(),
-            });
+            if let Some(cover) = mask::coverage_in(&in_picture, boxed, from, picture.width, picture.height) {
+                layer_mask = Some(
+                    scene.gpu.upload(&Frame {
+                        width: picture.width,
+                        height: picture.height,
+                        rgba: cover
+                            .iter()
+                            .flat_map(|c| [255, 255, 255, (c.clamp(0.0, 1.0) * 255.0).round() as u8])
+                            .collect(),
+                    })?,
+                );
+            }
         }
-        picture = scene.gpu.video_effects(&picture, stack, at, Part::Key, layer_mask.as_ref())?;
+        picture = scene.gpu.video_effects_image(&picture, stack, at, Part::Key, layer_mask.as_ref())?;
     }
     // The editor grades video clips only, so a project-wide input space leaves stills alone.
     if kind == "video" {
         picture = grade(scene, layer, data, picture)?;
     }
     if let Some(stack) = &stack {
-        picture = scene.gpu.video_effects(&picture, stack, at, Part::Effects, layer_mask.as_ref())?;
+        picture = scene
+            .gpu
+            .video_effects_image(&picture, stack, at, Part::Effects, layer_mask.as_ref())?;
     }
 
-    let source = Buffer::from_frame(&picture);
-    let flip = [flag("fh"), flag("fv")];
     // Averaging several samples keeps a large picture from shimmering when it is shrunk.
-    let samples = [0, 1].map(|i| (1.0 / scale[i]).ceil().clamp(1.0, 4.0) as usize);
-    let mut boxed = Buffer::new(region.size.0 as usize, region.size.1 as usize).generate(|x, y| {
-        let mut sum = [0.0f32; 4];
-        for sy in 0..samples[1] {
-            for sx in 0..samples[0] {
-                let sub = [(sx as f64 + 0.5) / samples[0] as f64, (sy as f64 + 0.5) / samples[1] as f64];
-                let mut local = [x as f64 + sub[0] - region.inset[0], y as f64 + sub[1] - region.inset[1]];
-                for i in 0..2 {
-                    if local[i] < 0.0 || local[i] >= region.box_size[i] {
-                        local[i] = f64::NAN;
-                    } else if flip[i] {
-                        local[i] = region.box_size[i] - local[i];
-                    }
-                }
-                let at = [0, 1].map(|i| (local[i] - offset[i]) / scale[i]);
-                if at[0] >= 0.0 && at[1] >= 0.0 && at[0] <= size[0] && at[1] <= size[1] {
-                    // The picture's edge pixels carry to its edge.
-                    let c = source.sample(at[0].clamp(0.5, size[0] - 0.5), at[1].clamp(0.5, size[1] - 0.5));
-                    sum = std::array::from_fn(|i| sum[i] + c[i]);
-                }
-            }
-        }
-        let n = (samples[0] * samples[1]) as f32;
-        sum.map(|v| v / n)
-    });
+    let samples = [0, 1].map(|i| (1.0 / scale[i]).ceil().clamp(1.0, 4.0));
+    let p = [
+        region.inset[0],
+        region.inset[1],
+        region.box_size[0],
+        region.box_size[1],
+        offset[0],
+        offset[1],
+        scale[0],
+        scale[1],
+        f64::from(u8::from(flag("fh"))),
+        f64::from(u8::from(flag("fv"))),
+        samples[0],
+        samples[1],
+        size[0],
+        size[1],
+        stored[0],
+        stored[1],
+    ]
+    .map(|v| v as f32);
+    let (w, h) = region.size;
+    let mut boxed = scene.gpu.run(include_str!("../fit.wgsl"), w, h, &[&picture], &[&p])?;
 
+    // The picture's own sliders, on the CPU. `filters` stays empty for most clips.
+    let mut filters = Vec::new();
     let percent = [
         ("br", style::Filter::Brightness as fn(f64) -> style::Filter),
         ("co", style::Filter::Contrast),
@@ -653,24 +687,32 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
     for (key, make) in percent {
         let v = number(key, 100.0);
         if v != 100.0 {
-            boxed.filter(make(v / 100.0), px);
+            filters.push(make(v / 100.0));
         }
     }
     let hue = number("hu", 0.0);
     if hue != 0.0 {
-        boxed.filter(style::Filter::HueRotate(hue), px);
+        filters.push(style::Filter::HueRotate(hue));
     }
     let blur = number("bl", 0.0);
     if blur > 0.0 {
-        boxed.filter(style::Filter::Blur(blur), px);
+        filters.push(style::Filter::Blur(blur));
     }
     let grey = number("gr", 0.0);
     if grey > 0.0 {
-        boxed.filter(style::Filter::Grayscale(grey / 100.0), px);
+        filters.push(style::Filter::Grayscale(grey / 100.0));
     }
     let sepia = number("se", 0.0);
     if sepia > 0.0 {
-        boxed.filter(style::Filter::Sepia(sepia / 100.0), px);
+        filters.push(style::Filter::Sepia(sepia / 100.0));
+    }
+
+    if !filters.is_empty() {
+        let mut buffer = Buffer::from_frame(&scene.gpu.download(&boxed)?);
+        for f in filters {
+            buffer.filter(f, px);
+        }
+        boxed = scene.gpu.upload(&buffer.to_frame())?;
     }
 
     for running in time::transitions(data, clip, scene.t) {
@@ -687,26 +729,25 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
             inset: region.inset,
             at: region.inset,
         };
-        boxed = Buffer::from_frame(&scene.gpu.place(&boxed.to_frame(), &look, px, place, region.size)?);
+        boxed = scene.gpu.place_image(&boxed, &look, px, place, region.size)?;
     }
 
     // The media box hides what overflows it, with its rounded corners.
     let (corners, ellipse) = radii(layer, styles, region.css_size);
-    clip_to_box(&mut boxed, region, corners.map(|r| r * px), ellipse);
-    Ok(Some(boxed))
-}
-
-fn clip_to_box(buffer: &mut Buffer, region: Region, corners: [f64; 4], ellipse: bool) {
-    let half = region.box_size.map(|v| v / 2.0);
-    let width = buffer.width;
-    for (i, c) in buffer.data.iter_mut().enumerate() {
-        let p = [
-            (i % width) as f64 + 0.5 - region.inset[0] - half[0],
-            (i / width) as f64 + 0.5 - region.inset[1] - half[1],
-        ];
-        let inside = rounded_coverage(p, half, corners, ellipse);
-        *c = c.map(|v| v * inside as f32);
-    }
+    let [tl, tr, br, bl] = corners.map(|r| r * px);
+    let p = [
+        region.inset[0],
+        region.inset[1],
+        region.box_size[0],
+        region.box_size[1],
+        tl,
+        tr,
+        br,
+        bl,
+        f64::from(u8::from(ellipse)),
+    ]
+    .map(|v| v as f32);
+    Ok(Some(scene.gpu.run(include_str!("../clip.wgsl"), w, h, &[&boxed], &[&p])?))
 }
 
 /// The shape the editor's overlay elements are clipped to, in output pixels. A media box draws no border.

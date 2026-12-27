@@ -1,4 +1,155 @@
-# Mooxel port: Phase 2 handoff (27 December 2026, review finished)
+# Mooxel port: Phase 3 handoff, fourth session (27 December 2026)
+
+Phase 3 is **not finished**; do not start Phase 4. `main` was still at `1f2de7f`, nothing of Phase 3 is pushed.
+Attach `Mooxel_full_slim_15.zip`.
+
+## Proxies
+`Media::with_proxies(tools, project, height)`, `mx-play --proxy 540`. Motion JPEG temp files, frames matched by number;
+layout keeps the original size (`MediaSource::natural_size`). 4 s 4K H.264 on 1 core: in order 118 to 7 ms a frame,
+seek 3.5 s to 0.18 s, proxy made in about 5 s. Made again on every run, while the program waits; alpha video is
+not proxied.
+
+## Since `mx-play`
+- Each `ffmpeg` process now decodes ahead on its own thread (64 MB of frames, about eight at 1080p). In
+  `--example wait` (1080p H.264, 30 ms of other work between frames, 1 core) waiting fell from about 6.5 ms to
+  about 1 ms a frame. A seek still blocks until its first frame.
+- `MOOXEL_HWACCEL` passes `-hwaccel` to FFmpeg. Off by default; not tried on a GPU.
+
+## Added
+- `Gpu::draw` (a frame that stays on the GPU), `Gpu::read`, `Gpu::with_window`, `Gpu::resize`, `Gpu::show`.
+  `Gpu::render` is now `draw` + `read`.
+- `mx-play`: playback loop and test window. Picture follows the sound device's clock; without one (Linux) the
+  computer's clock. Play/pause, J/K/L, frame step, dropped-frame count. Reopens the sound device if it is lost.
+
+## Checked (Linux, Rust 1.91.1)
+`cargo test --all` 119 passed, fmt, clippy. Under Xvfb with a software GPU (1 core): 3 s 360p clip at 1280x720,
+one layer: 88 ms to draw a frame, 34 shown, 54 dropped. Frame 30 on screen matches FFmpeg's (mean error 0.8%).
+Not run: Windows, D3D12 (`screen.wgsl` not compiled with FXC), a real GPU or sound device, GitHub CI.
+
+## Left in Phase 3
+1. Measure `MOOXEL_HWACCEL` on a real GPU. Keep proxies between runs and make them in the background.
+2. CPU-side shapes, layer effects, CSS filters, picture sliders, masks, mattes, gradients; reuse textures.
+3. Without proxies, a slow seek still freezes the window until its first frame arrives.
+4. `Player` still does not follow a change of default device (it reopens only after an error).
+5. Exit: smooth multi-layer playback, fps measured on the owner's PC.
+
+---
+
+# Mooxel port: Phase 3 handoff, third session (27 December 2026)
+
+Phase 3 is **not finished**. The Phase 2 exit test (frame comparisons) is also still not met.
+Attach `Mooxel_full_slim_12.zip`. `repo/` holds all three Phase 3 sessions. GitHub `main` was still at `1f2de7f` and
+had no `phase3-media` branch, so none of Phase 3 is pushed yet.
+
+## Added in this session
+- New crate `mx-output`: `Feed` (device rate and channels, and the time being heard, which the picture should follow)
+  and `Player` (default device, WASAPI through `cpal`). Outside Windows `Player::open` fails, so Ubuntu CI needs no
+  sound packages.
+- The renderer keeps pictures on the GPU between passes and from layer to layer, with one readback a frame.
+  Media fitting moved from the CPU to `fit.wgsl` and `clip.wgsl`. The `blend` pipeline is built once (it was rebuilt,
+  shader and all, on every call). A still larger than the GPU's texture limit is halved until it fits.
+- `cargo run --release -p mx-media --example fps -- video.mp4 [layers]` measures a machine.
+
+## Measured (this sandbox: 2 cores, software GPU, 1080p H.264, video layers in 560x315 CSS px boxes)
+| | before | after |
+|---|---|---|
+| 1 layer | 237 ms | 227 ms |
+| 8 layers | 1693 ms | 733 ms |
+| renderer's own CPU code, 1 layer (perf) | about 150 ms | about 4 ms |
+
+What is left here is the software GPU running shaders. **No real GPU has been measured: run `fps` on the PC.**
+
+## Checked
+Linux, Rust 1.91.1: `cargo test --all` (115 passed), fmt, clippy, the C smoke test.
+- Old against new renderer over 39 scenes: within 2/255, except blend modes that magnify a one-level input change
+  (hue: up to 34 where the source is nearly grey; silhouette alpha: 5; dissolve: 2 pixels flip).
+- `fit.wgsl` and `clip.wgsl` compile under Microsoft's `d3dcompiler_47.dll`.
+- Windows target (`x86_64-pc-windows-gnu`, not CI's MSVC): clippy `-D warnings` on everything passes. `tone` under
+  Wine with a virtual PulseAudio speaker: 2.000 s of 440 Hz recorded, no dropouts.
+- Audio started as soon as the device opened lost its first 0.4 s there. Open the `Player` at app start-up.
+
+Not checked: real Windows, a real sound device (also unplugging it or changing the default), GitHub CI.
+
+## Left in Phase 3
+1. Measure `MOOXEL_HWACCEL` on a real GPU. Keep proxies between runs and make them in the background. Decoding still goes through `ffmpeg` pipes into CPU memory.
+2. A playback loop: `Player::time` choosing the frame to render, shown without reading it back. This needs a window
+   surface, which comes with the Phase 4 shell, or a small test window before then.
+3. Still on the CPU, so slow: shapes, layer effects, CSS filters, picture sliders, masks, mattes, gradient
+   backgrounds. Textures and pipelines' inputs are allocated anew each frame.
+4. Exit: smooth multi-layer playback, fps measured against the budgets.
+
+`Player` does not yet follow a changed default device: `Player::error` reports a lost one, and the app opens another.
+
+## Cross-checking Windows code here (Ubuntu's Rust has no Windows `std`)
+Install `rust-1.91-src gcc-mingw-w64-x86-64`. Copy `rustlib/src/rust/library` elsewhere, add
+`[target."cfg(windows)".dependencies.windows_targets] path = "../windows_targets", package = "windows-targets"`
+to `std/Cargo.toml`, and set `__CARGO_TESTS_ONLY_SRC_ROOT` to the copy with `RUSTC_BOOTSTRAP=1` and `-Zbuild-std`.
+To link, compile `rtstartup/rsbegin.rs` and `rsend.rs` with `--emit=obj` into
+`<sysroot>/lib/rustlib/x86_64-pc-windows-gnu/lib/`.
+
+---
+
+# Earlier: Phase 3, second session (27 December 2026)
+
+Phase 3 is **not finished**. The Phase 2 exit test (frame comparisons) is also still not met.
+Attach `Mooxel_full_slim_11.zip`. `repo/` holds both Phase 3 sessions.
+
+## Added in this session
+- New crate `mx-audio`:
+  - `dsp`: the editor's clip chain (de-hum, denoise, gate, EQ, compressor, limiter) and noise profile learning.
+  - `loudness`: BS.1770 measurement, true peak, master limiter, ducking curve.
+  - `mix`: offline mixdown from project data: clip times, speed with and without pitch kept, reverse, ramps, fades,
+    volume and pan lines, track mute/solo/fader/pan, ducking, master, normalise.
+  - `clock`: playback time counted in samples played; J/K/L shuttle. `waveform`: clip peaks.
+- `mx_media::Media` is an `AudioSource`.
+- Fixed: `decode_audio` lowered mono files by 3 dB. The editor does not.
+- `mx_render::scene` now exports `clips`, `source_time` and `Clip`.
+
+## Checked (Linux, Rust 1.91.1, FFmpeg present)
+`cargo test --all` (107 passed), fmt and clippy. Not run on Windows or GitHub CI.
+- `audio.json`: all cases, samples within 2e-6, loudness within 1e-4. `biquad.json`: within 1e-12.
+- `mix.json` (`tools/mix_fixture.js`, the editor's own functions): retiming, gain, pan lines, ducking curve.
+- Not compared with the editor: plain playback resampling and looping (Web Audio does it there), a whole-project mix,
+  waveform peaks, shuttle. These have behaviour tests only (waveform and shuttle read from the editor's code).
+
+## Left in Phase 3
+1. **Audio device output (WASAPI).** A device callback should call `clock::Transport::fill`. Nothing is audible yet.
+2. Keep decoded frames and passes on the GPU. Real-time playback depends on this.
+3. Hardware decode and proxies.
+4. Exit: smooth multi-layer playback, fps measured against the budgets.
+
+Limits: the mix is prepared whole before playback (about 23 MB a minute, two hours at most), so a changed setting
+needs a new mix; files with more than two channels are downmixed by FFmpeg, which may differ from the browser.
+
+---
+
+# Mooxel port: Phase 3 handoff (27 December 2026)
+
+PR #3 is merged (all CI jobs passed at `348082c`). Phase 3 (media, playback, audio) has started on `phase3-media`.
+**The Phase 2 exit test is still not met:** nothing has been compared with editor frames.
+
+The app is for the owner and one friend only and will not be public. (The GitHub repository is public.)
+
+## Done in this session (`crates/mx-media`)
+- Probe, exact frame decoding (variable frame rate, rotation, pixel shape, VP8/VP9 alpha), audio decoding to 48 kHz
+  stereo, a 512 MB frame cache, and `Media`, a `MediaSource` for embedded video. It supplies `duration`.
+- Deviation from the plan: it runs the `ffmpeg` and `ffprobe` programs instead of linking the FFmpeg library.
+- Tested on Linux with FFmpeg 6.1.1. **Not run on Windows or GitHub CI.** The media tests skip without FFmpeg unless
+  `MOOXEL_REQUIRE_FFMPEG` is set; CI needs the `ci.yml` change from this package.
+- Timing on one core with a software GPU, 1080p: decode about 61 fps; a one-layer render about 394 ms a frame.
+
+## Not done, in suggested order
+1. Keep decoded frames and passes on the GPU: every pass still reads back through the CPU, and media fitting is on
+   the CPU. Real-time playback depends on this.
+2. Audio mixer (clip times, fades, volume and pan lines, speed), then device output and the playback clock.
+3. Hardware decode, proxies, J/K/L, waveforms, the audio DSP chain (`kit/tests/golden/fixtures/audio.json`).
+
+Known limits: playing backwards starts a new process for nearly every uncached frame; a stalled `ffmpeg` is not
+timed out; HDR is not handled; the colour matrix for untagged video is assumed (BT.709 from 720 lines up).
+
+---
+
+# Earlier: Phase 2 handoff
 
 Phase 2 (renderer and colour). The code review is finished. **The exit test is not met:** nothing has been compared
 with editor frames, and the owner has said not to capture them. Next session: ask the owner whether to allow frame

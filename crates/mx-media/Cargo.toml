@@ -1,0 +1,14 @@
+[package]
+name = "mx-media"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mx-audio = { path = "../mx-audio" }
+mx-color = { path = "../mx-color" }
+mx-model = { path = "../mx-model" }
+mx-render = { path = "../mx-render" }
+serde_json.workspace = true
+
+[dev-dependencies]
+mx-import = { path = "../mx-import" }

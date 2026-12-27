@@ -1,5 +1,6 @@
 //! Blur, glow, shadow and keying.
 
+use crate::pass::Image;
 use crate::{Frame, Gpu};
 
 /// Parameters of the editor's chroma and luma key shader, in its own units.
@@ -19,12 +20,12 @@ pub struct Key {
 
 impl Gpu {
     /// A Gaussian blur on a canvas grown by three standard deviations per side. Returns that margin.
-    pub(crate) fn gaussian_padded(&self, frame: &Frame, sigma: f64) -> Result<(Frame, u32), String> {
+    pub(crate) fn gaussian_padded(&self, frame: &Image, sigma: f64) -> Result<(Image, u32), String> {
         let pad = (3.0 * sigma.min(100.0)).ceil() as u32;
         let (w, h) = (frame.width + 2 * pad, frame.height + 2 * pad);
         let shader = include_str!("blur.wgsl");
-        let first = self.pass(shader, w, h, &[frame], &[&[1.0, 0.0, sigma as f32, pad as f32]])?;
-        let second = self.pass(shader, w, h, &[&first], &[&[0.0, 1.0, sigma as f32, 0.0]])?;
+        let first = self.run(shader, w, h, &[frame], &[&[1.0, 0.0, sigma as f32, pad as f32]])?;
+        let second = self.run(shader, w, h, &[&first], &[&[0.0, 1.0, sigma as f32, 0.0]])?;
         Ok((second, pad))
     }
 
@@ -37,7 +38,8 @@ impl Gpu {
                 rgba: frame.rgba.clone(),
             });
         }
-        let (big, pad) = self.gaussian_padded(frame, sigma)?;
+        let (big, pad) = self.gaussian_padded(&self.upload(frame)?, sigma)?;
+        let big = self.download(&big)?;
         let row = frame.width as usize * 4;
         let skip = pad as usize * 4;
         let rgba = big

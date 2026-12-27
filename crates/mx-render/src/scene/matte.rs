@@ -75,7 +75,8 @@ impl Scene<'_> {
                 self.skip(layer, "matte source cannot be drawn");
                 continue;
             } else {
-                self.draw(source, depth + 1)?
+                let drawn = self.draw(source, depth + 1)?;
+                drawn.map(|d| self.gpu.download(&d)).transpose()?
             };
             let picture = picture.unwrap_or_else(|| Frame {
                 width: self.size.0,

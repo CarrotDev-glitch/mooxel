@@ -9,11 +9,14 @@ mod content;
 mod matte;
 mod motion;
 mod time;
+pub use time::{clips, source_time, Clip};
 
 use crate::easing::Wrap;
 use crate::layer::Placement;
 use crate::media::MediaSource;
+use crate::pass::Image;
 use crate::sample;
+use crate::screen::Picture;
 use crate::{buffer::Buffer, css, layer_fx, mask, style, Frame, Gpu};
 use mx_model::{Format, Geometry, Layer, LayerId, Project};
 use serde_json::Value;
@@ -298,7 +301,7 @@ impl<'a> Scene<'a> {
     }
 
     /// Draws one layer on a canvas-sized frame: everything but its blend mode. `None` if nothing shows.
-    fn draw(&mut self, layer: &Layer, depth: usize) -> Result<Option<Frame>, String> {
+    fn draw(&mut self, layer: &Layer, depth: usize) -> Result<Option<Image>, String> {
         let styles = self.project.style(&layer.id).map_err(|e| e.to_string())?;
         // A matte source (depth above 0) is drawn whether or not its clip is running, as in the editor, which
         // only hides such a layer with `visibility` and overrides that for the matte picture.
@@ -363,36 +366,48 @@ impl<'a> Scene<'a> {
         };
 
         let mut masks = self.masks(layer);
-        let Some(mut buffer) = content::draw(self, layer, &styles, region, &mut masks)? else {
+        let Some(content) = content::draw(self, layer, &styles, region, &mut masks)? else {
             return Ok(None);
         };
 
-        let at = layer_fx::Frame {
-            origin: inset,
-            size: layout.size,
-            px,
-            time: self.t,
-        };
-        let shape = content::outline(self, layer, &styles, layout.css_size);
-        let unknown = layer_fx::apply_stack(&mut buffer, &effects, at, shape, |buffer| {
-            for f in filters {
-                match f {
-                    css::ElementFilter::Plain(f) => buffer.filter(f, px),
-                    css::ElementFilter::Shadow(s) => buffer.drop_shadow(s.offset[0] * px, s.offset[1] * px, s.blur * px, s.colour),
+        let cover = mask::coverage_in(&masks, layout.size, inset, region.size.0, region.size.1);
+        // Layer effects, CSS filters, dips and masks run on the CPU. Without them the picture stays on the GPU.
+        let source = match content {
+            content::Content::Image(image) if effects.is_empty() && filters.is_empty() && dip.is_none() && cover.is_none() => image,
+            content => {
+                let mut buffer = match content {
+                    content::Content::Pixels(buffer) => buffer,
+                    content::Content::Image(image) => Buffer::from_frame(&self.gpu.download(&image)?),
+                };
+                let at = layer_fx::Frame {
+                    origin: inset,
+                    size: layout.size,
+                    px,
+                    time: self.t,
+                };
+                let shape = content::outline(self, layer, &styles, layout.css_size);
+                let unknown = layer_fx::apply_stack(&mut buffer, &effects, at, shape, |buffer| {
+                    for f in filters {
+                        match f {
+                            css::ElementFilter::Plain(f) => buffer.filter(f, px),
+                            css::ElementFilter::Shadow(s) => buffer.drop_shadow(s.offset[0] * px, s.offset[1] * px, s.blur * px, s.colour),
+                        }
+                    }
+                });
+                for id in unknown {
+                    self.skip(layer, &format!("layer effect {id}"));
                 }
+                if let Some(d) = dip {
+                    buffer.filter(style::Filter::Brightness(d.brightness), px);
+                }
+                if let Some(cover) = cover {
+                    for (c, m) in buffer.data.iter_mut().zip(cover) {
+                        *c = c.map(|v| v * m.clamp(0.0, 1.0));
+                    }
+                }
+                self.gpu.upload(&buffer.to_frame())?
             }
-        });
-        for id in unknown {
-            self.skip(layer, &format!("layer effect {id}"));
-        }
-        if let Some(d) = dip {
-            buffer.filter(style::Filter::Brightness(d.brightness), px);
-        }
-        if let Some(cover) = mask::coverage_in(&masks, layout.size, inset, region.size.0, region.size.1) {
-            for (c, m) in buffer.data.iter_mut().zip(cover) {
-                *c = c.map(|v| v * m.clamp(0.0, 1.0));
-            }
-        }
+        };
 
         let element = style::Style {
             opacity: Some(layout.opacity),
@@ -405,11 +420,13 @@ impl<'a> Scene<'a> {
             inset,
             at: layout.origin,
         };
-        let mut drawn = self.gpu.place(&buffer.to_frame(), &element, px, place, self.size)?;
+        let mut drawn = self.gpu.place_image(&source, &element, px, place, self.size)?;
         if let Some(cover) = self.matte(layer, depth)? {
-            for (rgba, m) in drawn.rgba.chunks_mut(4).zip(cover) {
+            let mut frame = self.gpu.download(&drawn)?;
+            for (rgba, m) in frame.rgba.chunks_mut(4).zip(cover) {
                 rgba[3] = (f32::from(rgba[3]) * m.clamp(0.0, 1.0)).round() as u8;
             }
+            drawn = self.gpu.upload(&frame)?;
         }
         Ok(Some(drawn))
     }
@@ -471,18 +488,20 @@ impl<'a> Scene<'a> {
         masks
     }
 
-    fn background(&mut self) -> Result<Frame, String> {
+    fn background(&mut self) -> Result<Image, String> {
         let bg = match self.project.format {
             Format::Template => self.project.rest.get("bg"),
             Format::Project => self.doc().and_then(|d| d.get("bg")),
         };
         let (w, h) = self.size;
-        let mut out = Buffer::new(w as usize, h as usize);
         match bg.and_then(|b| b["mode"].as_str()) {
             None | Some("transparent") => {}
             Some("solid") => {
                 let c = css::colour(bg.and_then(|b| b["color"].as_str()).unwrap_or(""))?;
-                out.data.fill(crate::buffer::premultiply(c));
+                let mut pixel = Buffer::new(1, 1);
+                pixel.data[0] = crate::buffer::premultiply(c);
+                let rgba = pixel.to_frame().rgba;
+                return self.gpu.cleared(w, h, [rgba[0], rgba[1], rgba[2], rgba[3]]);
             }
             Some("gradient") => {
                 let bg = bg.ok_or("no background")?;
@@ -502,14 +521,15 @@ impl<'a> Scene<'a> {
                     angle: bg["angle"].as_f64().unwrap_or(180.0),
                     stops,
                 };
-                out = out
+                let out = Buffer::new(w as usize, h as usize)
                     .generate(|x, y| crate::buffer::premultiply(gradient.at(x as f64 + 0.5, y as f64 + 0.5, f64::from(w), f64::from(h))));
+                return self.gpu.upload(&out.to_frame());
             }
             Some(other) => {
                 self.skipped.insert(format!("background: {other}"));
             }
         }
-        Ok(out.to_frame())
+        self.gpu.cleared(w, h, [0; 4])
     }
 
     /// Project-wide features that change the picture and are not drawn.
@@ -598,6 +618,24 @@ impl Gpu {
         options: Options,
         media: &dyn MediaSource,
     ) -> Result<Rendered, String> {
+        let (picture, skipped) = self.draw(project, t, width, height, options, media)?;
+        Ok(Rendered {
+            frame: self.read(&picture)?,
+            skipped,
+        })
+    }
+
+    /// [`Gpu::render`] without waiting for the pixels: the frame stays on the GPU, to be shown with
+    /// [`Gpu::show`]. Also returns what was not drawn.
+    pub fn draw(
+        &self,
+        project: &Project,
+        t: f64,
+        width: u32,
+        height: u32,
+        options: Options,
+        media: &dyn MediaSource,
+    ) -> Result<(Picture, Vec<String>), String> {
         if width == 0 || height == 0 || width > 8192 || height > 8192 || !t.is_finite() {
             return Err("unsupported frame size or time".into());
         }
@@ -641,12 +679,9 @@ impl Gpu {
             }
             let Some(drawn) = scene.draw(layer, 0)? else { continue };
             let mode = scene.blend_mode(layer);
-            let mixed = self.blend_seeded(&mode, &canvas, &drawn, seed)?;
-            canvas = self.pass(include_str!("unpremultiply.wgsl"), width, height, &[&mixed], &[&[1.0]])?;
+            let mixed = self.blend_images(&mode, &canvas, &drawn, seed)?;
+            canvas = self.run(include_str!("unpremultiply.wgsl"), width, height, &[&mixed], &[&[1.0]])?;
         }
-        Ok(Rendered {
-            frame: canvas,
-            skipped: scene.skipped.into_iter().collect(),
-        })
+        Ok((Picture(canvas), scene.skipped.into_iter().collect()))
     }
 }

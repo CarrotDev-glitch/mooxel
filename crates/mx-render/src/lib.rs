@@ -14,10 +14,12 @@ pub mod path;
 pub mod rects;
 mod sample;
 pub mod scene;
+mod screen;
 pub mod style;
 pub mod transition;
 mod turbulence;
 mod videofx;
+pub use screen::{Picture, Screen};
 pub use videofx::Part;
 
 #[derive(Debug)]
@@ -32,13 +34,21 @@ pub struct Gpu {
     queue: wgpu::Queue,
     pipelines: pass::Cache,
     pub adapter: wgpu::AdapterInfo,
+    handle: wgpu::Adapter,
 }
 
 impl Gpu {
     pub fn new() -> Result<Self, String> {
+        Self::with_instance(&wgpu::Instance::default(), None)
+    }
+
+    /// A device that can also draw to `surface`, if one is given.
+    fn with_instance(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Result<Self, String> {
         pollster::block_on(async {
-            let instance = wgpu::Instance::default();
-            let mut options = wgpu::RequestAdapterOptions::default();
+            let mut options = wgpu::RequestAdapterOptions {
+                compatible_surface: surface,
+                ..Default::default()
+            };
             let adapter = match instance.request_adapter(&options).await {
                 Ok(a) => a,
                 Err(_) => {
@@ -55,43 +65,13 @@ impl Gpu {
                 queue,
                 pipelines: Default::default(),
                 adapter: adapter.get_info(),
+                handle: adapter,
             })
         })
     }
 
     pub fn solid(&self, width: u32, height: u32, color: [u8; 4]) -> Result<Frame, String> {
-        let size = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let view = texture.create_view(&Default::default());
-        let [r, g, b, a] = color.map(|c| f64::from(c) / 255.0);
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
-        self.read_back(encoder, &texture, size)
+        self.download(&self.cleared(width, height, color)?)
     }
 
     fn read_back(&self, mut encoder: wgpu::CommandEncoder, texture: &wgpu::Texture, size: wgpu::Extent3d) -> Result<Frame, String> {
@@ -123,11 +103,10 @@ impl Gpu {
         self.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
         rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
         let mapped = buffer.slice(..).get_mapped_range().map_err(|e| e.to_string())?;
-        let rgba = mapped
-            .chunks(padded as usize)
-            .flat_map(|line| &line[..row as usize])
-            .copied()
-            .collect();
+        let mut rgba = Vec::with_capacity(row as usize * size.height as usize);
+        for line in mapped.chunks(padded as usize) {
+            rgba.extend_from_slice(&line[..row as usize]);
+        }
         Ok(Frame {
             width: size.width,
             height: size.height,
