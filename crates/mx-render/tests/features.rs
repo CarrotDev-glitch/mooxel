@@ -80,10 +80,10 @@ fn every_video_effect_changes_the_picture() {
     ];
     for (name, values) in effects {
         let stack = json!({"fx": [{"t": name, "p": values}]});
-        let out = run(&gpu, &stack, Part::Effects, 0.0);
+        let out = run(gpu, &stack, Part::Effects, 0.0);
         assert!(changed(&card(), &out) > 20, "{name}: {}", changed(&card(), &out));
         let off = json!({"fx": [{"t": name, "p": values, "on": 0}]});
-        assert_eq!(changed(&card(), &run(&gpu, &off, Part::Effects, 0.0)), 0, "{name}");
+        assert_eq!(changed(&card(), &run(gpu, &off, Part::Effects, 0.0)), 0, "{name}");
     }
 }
 
@@ -91,14 +91,14 @@ fn every_video_effect_changes_the_picture() {
 fn video_effect_keys_and_regions_apply() {
     let gpu = gpu();
     let keyed = json!({"fx": [{"t": "mosaic", "p": {"size": 1}, "k": {"size": [[0, 1], [2, 32]]}}]});
-    let start = changed(&card(), &run(&gpu, &keyed, Part::Effects, 0.0));
-    let end = changed(&card(), &run(&gpu, &keyed, Part::Effects, 2.0));
+    let start = changed(&card(), &run(gpu, &keyed, Part::Effects, 0.0));
+    let end = changed(&card(), &run(gpu, &keyed, Part::Effects, 2.0));
     assert!(start == 0 && end > 200, "{start} {end}");
     // A rectangle over the left half, without feather, and its inverse.
     for (inverted, kept) in [(0, 60), (1, 2)] {
         let region = json!({"t": 1, "inv": inverted, "p": {"cx": 0.25, "cy": 0.5, "w": 0.5, "h": 1, "f": 0}});
         let stack = json!({"fx": [{"t": "vignette", "p": {"amount": 1, "size": 0, "soft": 0}, "m": region}]});
-        let out = run(&gpu, &stack, Part::Effects, 0.0);
+        let out = run(gpu, &stack, Part::Effects, 0.0);
         near(pixel(&out, kept, 2), pixel(&card(), kept, 2), 1);
         assert!(changed(&card(), &out) > 500);
     }
@@ -108,26 +108,26 @@ fn video_effect_keys_and_regions_apply() {
 fn chroma_and_luma_keys_cut_the_picture() {
     let gpu = gpu();
     let chroma = json!({"key": {"mode": "chroma", "col": "#00ff00"}});
-    let out = run(&gpu, &chroma, Part::Key, 0.0);
+    let out = run(gpu, &chroma, Part::Key, 0.0);
     assert!(pixel(&out, 60, 30)[3] < 10 && pixel(&out, 28, 28)[3] > 245);
     let luma = json!({"key": {"mode": "luma", "p": {"lo": 0.4}}});
-    let out = run(&gpu, &luma, Part::Key, 0.0);
+    let out = run(gpu, &luma, Part::Key, 0.0);
     assert!(pixel(&out, 4, 4)[3] < 10 && pixel(&out, 28, 28)[3] > 245);
     let inverted = json!({"key": {"mode": "luma", "inv": 1, "p": {"lo": 0.4}}});
-    let out = run(&gpu, &inverted, Part::Key, 0.0);
+    let out = run(gpu, &inverted, Part::Key, 0.0);
     assert!(pixel(&out, 4, 4)[3] > 245 && pixel(&out, 28, 28)[3] < 10);
     // The key runs only in its own part.
-    assert_eq!(changed(&card(), &run(&gpu, &chroma, Part::Effects, 0.0)), 0);
+    assert_eq!(changed(&card(), &run(gpu, &chroma, Part::Effects, 0.0)), 0);
 }
 
 #[test]
 fn the_clip_transform_crops_and_pans() {
     let gpu = gpu();
     let crop = json!({"tf": {"p": {"cropR": 0.5}}});
-    let out = run(&gpu, &crop, Part::Effects, 0.0);
+    let out = run(gpu, &crop, Part::Effects, 0.0);
     assert!(pixel(&out, 48, 30)[3] == 0 && pixel(&out, 16, 30)[3] == 255);
     let pan = json!({"tf": {"p": {"panX": 0.25}}});
-    let out = run(&gpu, &pan, Part::Effects, 0.0);
+    let out = run(gpu, &pan, Part::Effects, 0.0);
     near(pixel(&out, 44, 28), pixel(&card(), 28, 28), 2);
     assert_eq!(pixel(&out, 4, 28)[3], 0);
 }
