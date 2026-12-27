@@ -2,10 +2,10 @@ pub type V3 = [f64; 3];
 pub type M3 = [V3; 3];
 pub type Primaries = [[f64; 2]; 4];
 
-const D65: [f64; 2] = [0.3127, 0.3290];
+pub const D65: [f64; 2] = [0.3127, 0.3290];
 pub const REC709: Primaries = [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06], D65];
 pub const DWG: Primaries = [[0.8, 0.313], [0.1682, 0.9877], [0.079, -0.1155], D65];
-const BRADFORD: M3 = [[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]];
+pub const BRADFORD: M3 = [[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]];
 
 pub fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -19,7 +19,7 @@ fn transpose(m: M3) -> M3 {
     std::array::from_fn(|i| std::array::from_fn(|j| m[j][i]))
 }
 
-fn mmul(a: M3, b: M3) -> M3 {
+pub fn mmul(a: M3, b: M3) -> M3 {
     let t = transpose(b);
     a.map(|row| t.map(|col| dot(row, col)))
 }
@@ -41,8 +41,27 @@ pub fn rgb2xyz(p: Primaries) -> M3 {
     m.map(|row| [row[0] * s[0], row[1] * s[1], row[2] * s[2]])
 }
 
+/// Chromatic adaptation from XYZ under white `from` to XYZ under white `to`, in the cone space `cat`.
+fn adapt(from: [f64; 2], to: [f64; 2], cat: M3) -> M3 {
+    let a = mvec(cat, xyz(from));
+    let b = mvec(cat, xyz(to));
+    let scaled = std::array::from_fn(|i| cat[i].map(|v| v * b[i] / a[i]));
+    mmul(inv(cat), scaled)
+}
+
+/// Linear RGB in `from` to linear RGB in `to`, white-adapted so that neutrals stay neutral.
+pub fn conv_cat(from: Primaries, to: Primaries, cat: M3) -> M3 {
+    let same_white = from[3].iter().zip(to[3]).all(|(a, b)| (a - b).abs() < 1e-9);
+    let source = if same_white {
+        rgb2xyz(from)
+    } else {
+        mmul(adapt(from[3], to[3], cat), rgb2xyz(from))
+    };
+    mmul(inv(rgb2xyz(to)), source)
+}
+
 pub fn conv(from: Primaries, to: Primaries) -> M3 {
-    mmul(inv(rgb2xyz(to)), rgb2xyz(from))
+    conv_cat(from, to, BRADFORD)
 }
 
 fn planck(t: f64) -> [f64; 2] {
@@ -74,12 +93,14 @@ fn from_uv([u, v]: [f64; 2]) -> [f64; 2] {
     [3.0 * u / d, 2.0 * v / d]
 }
 
-pub fn white_balance(temp: f64, tint: f64) -> M3 {
+/// White balance in a working gamut. `w0` of the gamut is the white at temp = tint = 0.
+pub fn white_balance_in(temp: f64, tint: f64, gamut: Primaries, cat: M3) -> M3 {
     let shift = |s: f64, end: f64| 60.7 * s + (end - 60.7) * s * s * s;
     let mired = if temp >= 0.0 { shift(temp, 115.0) } else { -shift(-temp, 200.0) };
     let t = 1e6 / (1e6 / 6504.0 - mired);
     let (a, b) = (planck(6504.0), planck(t));
-    let mut white = [D65[0] + b[0] - a[0], D65[1] + b[1] - a[1]];
+    let w0 = gamut[3];
+    let mut white = [w0[0] + b[0] - a[0], w0[1] + b[1] - a[1]];
     if tint != 0.0 {
         let p = to_uv(planck(t * 0.98));
         let q = to_uv(planck(t * 1.02));
@@ -92,12 +113,12 @@ pub fn white_balance(temp: f64, tint: f64) -> M3 {
         let uv = to_uv(white);
         white = from_uv([uv[0] + nx * tint * 0.02, uv[1] + ny * tint * 0.02]);
     }
-    let from = mvec(BRADFORD, xyz(white));
-    let to = mvec(BRADFORD, xyz(D65));
-    let scaled = std::array::from_fn(|i| BRADFORD[i].map(|v| v * to[i] / from[i]));
-    let adapt = mmul(inv(BRADFORD), scaled);
-    let ws = rgb2xyz(DWG);
-    mmul(inv(ws), mmul(adapt, ws))
+    let ws = rgb2xyz(gamut);
+    mmul(inv(ws), mmul(adapt(white, w0, cat), ws))
+}
+
+pub fn white_balance(temp: f64, tint: f64) -> M3 {
+    white_balance_in(temp, tint, DWG, BRADFORD)
 }
 
 pub fn smooth(a: f64, b: f64, x: f64) -> f64 {

@@ -15,7 +15,8 @@ fn blend_modes_match_reference() {
     let mut failed = Vec::new();
     for case in cases {
         let mode = case["mode"].as_str().unwrap();
-        let got = gpu.blend(mode, &back, &src).unwrap();
+        let seed = f["seed"].as_u64().unwrap() as u32;
+        let got = gpu.blend_seeded(mode, &back, &src, seed).unwrap();
         let diff = max_channel_diff(&got, &frame(&case["out"])).unwrap();
         if diff > 2 {
             failed.push((mode, diff));

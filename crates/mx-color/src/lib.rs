@@ -1,4 +1,9 @@
+pub mod cube;
+pub mod curves;
+pub mod grade;
 mod math;
+pub mod project;
+pub mod spaces;
 use math::*;
 
 #[derive(Debug, Clone, serde::Deserialize)]

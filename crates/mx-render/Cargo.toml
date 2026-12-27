@@ -4,9 +4,13 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+mx-color = { path = "../mx-color" }
+mx-model = { path = "../mx-model" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 serde_json.workspace = true
 pollster = "1.0.3"
 wgpu = "31.0.1"
 
 [dev-dependencies]
 png = "0.18.1"
+mx-import = { path = "../mx-import" }

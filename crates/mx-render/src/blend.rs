@@ -1,6 +1,6 @@
 use crate::{Frame, Gpu};
 
-pub const MODES: [&str; 27] = [
+pub const MODES: [&str; 38] = [
     "normal",
     "multiply",
     "screen",
@@ -28,10 +28,26 @@ pub const MODES: [&str; 27] = [
     "silhouette-luma",
     "alpha-add",
     "luminescent-premul",
+    "color-dodge",
+    "color-burn",
+    "soft-light",
+    "add",
+    "linear-dodge",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
+    "dissolve",
+    "dancing-dissolve",
 ];
 
 impl Gpu {
     pub fn blend(&self, mode: &str, back: &Frame, src: &Frame) -> Result<Frame, String> {
+        self.blend_seeded(mode, back, src, 0)
+    }
+
+    /// `seed` is the frame number. Only dancing dissolve uses it.
+    pub fn blend_seeded(&self, mode: &str, back: &Frame, src: &Frame, seed: u32) -> Result<Frame, String> {
         let index = MODES
             .iter()
             .position(|m| *m == mode)
@@ -79,6 +95,7 @@ impl Gpu {
         });
         let mut bytes = [0u8; 16];
         bytes[..4].copy_from_slice(&(index as u32).to_le_bytes());
+        bytes[4..8].copy_from_slice(&seed.to_le_bytes());
         self.queue.write_buffer(&uniform, 0, &bytes);
 
         let module = self.device.create_shader_module(wgpu::include_wgsl!("blend.wgsl"));
