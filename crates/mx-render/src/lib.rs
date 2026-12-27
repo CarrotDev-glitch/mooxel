@@ -1,7 +1,24 @@
 pub mod blend;
+mod buffer;
 pub mod compare;
+pub mod css;
+pub mod easing;
+pub mod effects;
+pub mod grade;
+pub mod layer;
+pub mod layer_fx;
+pub mod mask;
+pub mod media;
+mod pass;
+pub mod path;
 pub mod rects;
-pub mod resolve;
+mod sample;
+pub mod scene;
+pub mod style;
+pub mod transition;
+mod turbulence;
+mod videofx;
+pub use videofx::Part;
 
 #[derive(Debug)]
 pub struct Frame {
@@ -13,6 +30,7 @@ pub struct Frame {
 pub struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
+    pipelines: pass::Cache,
     pub adapter: wgpu::AdapterInfo,
 }
 
@@ -35,6 +53,7 @@ impl Gpu {
             Ok(Self {
                 device,
                 queue,
+                pipelines: Default::default(),
                 adapter: adapter.get_info(),
             })
         })

@@ -22,6 +22,56 @@ fn dodge(b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
     return select(r, vec3(1.0), s >= vec3(1.0));
 }
 
+fn soft_light(b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
+    let d = select(sqrt(b), ((16.0 * b - 12.0) * b + 4.0) * b, b <= vec3(0.25));
+    let dark = b - (1.0 - 2.0 * s) * b * (1.0 - b);
+    return select(b + (2.0 * s - 1.0) * (d - b), dark, s <= vec3(0.5));
+}
+
+// Non-separable modes, from the W3C Compositing and Blending spec. Its luma weights differ from `luma`.
+fn lum(c: vec3<f32>) -> f32 {
+    return dot(c, vec3(0.3, 0.59, 0.11));
+}
+
+fn set_lum(c: vec3<f32>, l: f32) -> vec3<f32> {
+    var r = c + (l - lum(c));
+    let m = lum(r);
+    let low = min(r.x, min(r.y, r.z));
+    let high = max(r.x, max(r.y, r.z));
+    if low < 0.0 {
+        r = m + (r - m) * m / (m - low);
+    }
+    if high > 1.0 {
+        r = m + (r - m) * (1.0 - m) / (high - m);
+    }
+    return r;
+}
+
+fn sat(c: vec3<f32>) -> f32 {
+    return max(c.x, max(c.y, c.z)) - min(c.x, min(c.y, c.z));
+}
+
+fn set_sat(c: vec3<f32>, s: f32) -> vec3<f32> {
+    let range = sat(c);
+    if range <= 0.0 {
+        return vec3(0.0);
+    }
+    return (c - min(c.x, min(c.y, c.z))) * s / range;
+}
+
+// Integer hash noise, the same as the editor's, so dissolve patterns match.
+fn hash(v: u32) -> u32 {
+    var x = v ^ (v >> 16u);
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    return x ^ (x >> 16u);
+}
+
+fn noise(p: vec2<u32>, seed: u32) -> f32 {
+    return f32(hash(p.x + hash(p.y + hash(seed)))) / 4294967296.0;
+}
+
 fn blend(b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
     switch mode.x {
         case 0u: { return s; }
@@ -45,6 +95,13 @@ fn blend(b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
         case 18u: { return step(vec3(0.9999), b + s); }
         case 19u: { return select(b, s, luma(s) < luma(b)); }
         case 20u: { return select(b, s, luma(s) > luma(b)); }
+        case 27u: { return select(dodge(b, s), vec3(0.0), b <= vec3(0.0)); }
+        case 28u: { return select(burn(b, s), vec3(1.0), b >= vec3(1.0)); }
+        case 29u: { return soft_light(b, s); }
+        case 32u: { return set_lum(set_sat(s, sat(b)), lum(b)); }
+        case 33u: { return set_lum(set_sat(b, sat(s)), lum(b)); }
+        case 34u: { return set_lum(s, lum(b)); }
+        case 35u: { return set_lum(b, lum(s)); }
         default: { return s; }
     }
 }
@@ -55,7 +112,12 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let b = textureLoad(back, p, 0);
     let s = textureLoad(src, p, 0);
     let ab = b.a;
-    let sa = s.a;
+    var sa = s.a;
+    // Dissolve replaces the source alpha with a per-pixel noise threshold.
+    if mode.x == 36u || mode.x == 37u {
+        let seed = select(0u, mode.y, mode.x == 37u);
+        sa = select(0.0, 1.0, noise(vec2<u32>(p), seed) < s.a);
+    }
     let union_a = sa + ab - sa * ab;
     switch mode.x {
         case 21u: { return vec4(b.rgb, 1.0) * (ab * sa); }
@@ -67,6 +129,10 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
             return vec4(select(s.rgb, b.rgb, ab > 0.0) * a, a);
         }
         case 26u: { return vec4(min(b.rgb * ab + s.rgb * sa, vec3(union_a)), union_a); }
+        case 30u, 31u: {
+            let a = min(1.0, ab + sa);
+            return vec4(min(b.rgb * ab + s.rgb * sa, vec3(a)), a);
+        }
         default: {
             let mixed = clamp(blend(b.rgb, s.rgb), vec3(0.0), vec3(1.0));
             let rgb = (1.0 - sa) * ab * b.rgb + sa * (1.0 - ab) * s.rgb + sa * ab * mixed;

@@ -8,6 +8,28 @@ pub struct Rect {
     pub half: [f32; 2],
     pub radians: f32,
     pub color: [f32; 4],
+    pub style: Style,
+}
+
+/// CSS-like paint beyond a plain fill. Lengths are in output pixels.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Style {
+    /// Corner radii: top left, top right, bottom right, bottom left.
+    pub radii: [f32; 4],
+    pub ellipse: bool,
+    /// 0 solid, 1 linear, 2 radial circle, 3 radial ellipse (both to the farthest corner). `color` is the first stop.
+    pub gradient: u8,
+    pub angle: f32,
+    pub color1: [f32; 4],
+    pub color2: [f32; 4],
+    pub stops: [f32; 3],
+    /// Offset x, offset y, standard deviation.
+    pub shadow: [f32; 3],
+    pub shadow_color: [f32; 4],
+    pub border: f32,
+    pub border_color: [f32; 4],
+    /// 1.0 minus the layer opacity, so that the default is opaque.
+    pub transparency: f32,
 }
 
 impl Gpu {
@@ -19,10 +41,19 @@ impl Gpu {
         for r in rects {
             let (sin, cos) = r.radians.sin_cos();
             data.extend([r.center[0], r.center[1], r.half[0], r.half[1]]);
-            data.extend([cos, sin, 0.0, 0.0]);
+            let y = &r.style;
+            data.extend([cos, sin, f32::from(u8::from(y.ellipse)), y.angle]);
             data.extend(r.color);
+            data.extend(y.radii);
+            data.extend(y.color1);
+            data.extend(y.color2);
+            data.extend([y.stops[0], y.stops[1], y.stops[2], f32::from(y.gradient)]);
+            data.extend([y.shadow[0], y.shadow[1], y.shadow[2], 0.0]);
+            data.extend(y.shadow_color);
+            data.extend([1.0 - y.transparency, y.border, 0.0, 0.0]);
+            data.extend(y.border_color);
         }
-        data.resize(4 + MAX * 12, 0.0);
+        data.resize(4 + MAX * 44, 0.0);
         let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
         let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,

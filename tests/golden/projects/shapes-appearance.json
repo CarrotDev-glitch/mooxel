@@ -1,0 +1,100 @@
+{
+ "schema": "motionforge.template",
+ "version": 2,
+ "id": "shapes-appearance",
+ "name": "shapes-appearance",
+ "duration": 4,
+ "canvas": {
+  "ref": [
+   560,
+   315
+  ]
+ },
+ "bg": {
+  "mode": "solid",
+  "color": "#101218"
+ },
+ "layers": [
+  {
+   "type": "rectangle",
+   "name": "rectangle",
+   "box": {
+    "x": 0.05,
+    "y": 0.1,
+    "w": 0.25,
+    "h": 0.35
+   },
+   "style": {
+    "background": "linear-gradient(135deg, #ff4d6d, #2d6fff)",
+    "borderRadius": "40px 4px 40px 4px"
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "rectangle",
+   "box": {
+    "x": 0.37,
+    "y": 0.1,
+    "w": 0.25,
+    "h": 0.35
+   },
+   "style": {
+    "background": "#f4f4f4",
+    "boxShadow": "0px 14px 30px rgba(0,0,0,0.6)",
+    "borderRadius": "12px"
+   }
+  },
+  {
+   "type": "circle",
+   "name": "circle",
+   "box": {
+    "x": 0.7,
+    "y": 0.1,
+    "w": 0.2,
+    "h": 0.35
+   },
+   "style": {
+    "background": "#33d69f",
+    "boxShadow": "0px 0px 36px #33d69f"
+   }
+  },
+  {
+   "type": "triangle",
+   "name": "triangle",
+   "box": {
+    "x": 0.1,
+    "y": 0.55,
+    "w": 0.2,
+    "h": 0.35
+   }
+  },
+  {
+   "type": "line",
+   "name": "line",
+   "box": {
+    "x": 0.38,
+    "y": 0.72,
+    "w": 0.25,
+    "h": 0.02
+   },
+   "style": {
+    "background": "#ffd166"
+   }
+  },
+  {
+   "type": "rectangle",
+   "name": "rectangle",
+   "box": {
+    "x": 0.68,
+    "y": 0.55,
+    "w": 0.25,
+    "h": 0.35
+   },
+   "style": {
+    "background": "radial-gradient(circle, #ffffff 0%, #8b5cf6 60%, #101218 100%)",
+    "border": "3px solid #ffffff",
+    "opacity": "0.8"
+   }
+  }
+ ]
+}

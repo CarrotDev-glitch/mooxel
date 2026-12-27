@@ -42,12 +42,12 @@ impl Project {
     }
 
     /// `doc.state.<section>.<id>` of a `mooxel.project`.
-    pub(crate) fn state(&self, section: &str, id: &LayerId) -> Option<&Value> {
+    pub fn state(&self, section: &str, id: &LayerId) -> Option<&Value> {
         self.rest.get("doc")?.get("state")?.get(section)?.get(&id.0)
     }
 
     /// A `data-*` attribute of a `mooxel.project` layer.
-    pub(crate) fn data_attr(&self, id: &LayerId, attr: &str) -> Result<Option<String>, Error> {
+    pub fn data_attr(&self, id: &LayerId, attr: &str) -> Result<Option<String>, Error> {
         let layer = self.require(id)?;
         let generic = self.state("g", id).and_then(|g| g.get("d"));
         // effect stacks and a few others are not in `state.g`; `state.x` holds those
