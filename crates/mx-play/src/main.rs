@@ -1,8 +1,11 @@
 //! Plays a project or a video in a window.
 //!
-//!     cargo run --release -p mx-play -- project.json|video.mp4 [--fps 30] [--layers 1] [--proxy 540] [--auto]
+//!     cargo run --release -p mx-play -- project.json|video.mp4... [--fps 30] [--layers 1] [--proxy 540] [--auto] [--timing]
 //!
-//! `--proxy` first makes small copies of video taller than that, and plays from them.
+//! Several videos are shown as layers, taken in turn if `--layers` is higher than their number.
+//! `--proxy` plays video taller than that from small copies, which are kept for next time. Missing copies are made
+//! while playing, or before it with `--auto`, so that what is measured is one thing.
+//! `--timing` also says where the time goes. It waits for the GPU after every frame, which slows playing somewhat.
 //!
 //! Space plays and pauses, J K L shuttle, the arrows step a frame, Home goes to the start. `--auto` plays once
 //! and closes. The window title and the last line printed give the frames shown and dropped.
@@ -15,7 +18,7 @@ use mx_play::{fit, Clock, Pacer};
 use mx_render::scene::{artboard, Options};
 use mx_render::{Gpu, Picture, Screen};
 use serde_json::json;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
@@ -47,27 +50,56 @@ struct App {
     drawing: (Duration, u32),
     reported: Vec<String>,
     failed: Option<String>,
+    /// When the sound device was last looked at.
+    looked: Instant,
+    /// When a frame with an old picture in it was last drawn.
+    retried: Instant,
+    /// Proxies still being made.
+    proxying: usize,
+    timing: Option<Timing>,
+}
+
+/// Sums over the frames drawn while playing.
+#[derive(Default)]
+struct Timing {
+    decode: Duration,
+    upload: Duration,
+    cpu: Duration,
+    gpu: Duration,
+    show: Duration,
 }
 
 impl App {
     fn frame(&mut self) -> Result<(), String> {
         let elapsed = std::mem::replace(&mut self.ticked, Instant::now()).elapsed();
         let t = self.clock.now(elapsed.as_secs_f64());
+        let mut lost = false;
         if let Some(why) = self.clock.error() {
             eprintln!("sound device lost: {why}");
-            // Carry on where it was, on whatever device there is now.
-            let mut transport = Transport::new(self.duration, self.fps);
-            transport.seek(t);
-            self.clock = Clock::open(transport, self.mix.clone()).0;
+            lost = true;
+        } else if self.looked.elapsed() >= Duration::from_secs(1) {
+            self.looked = Instant::now();
+            lost = self.clock.moved();
         }
+        if lost {
+            // Carry on as before, on whatever device there is now.
+            self.clock = Clock::open(self.clock.transport(), self.mix.clone()).0;
+        }
+        self.watch_proxies();
         let playing = self.clock.state() == State::Playing;
         let Some(view) = &mut self.view else { return Ok(()) };
         // The end has no frame of its own.
         let t = t.min((self.duration - 1.0 / self.fps).max(0.0));
+        // A late picture is worth looking for again soon, but not in a tight loop.
+        if self.retried.elapsed() < Duration::from_millis(10) {
+            return Ok(());
+        }
         let Some(frame) = self.pacer.due(t, self.fps, playing) else {
             return Ok(());
         };
         let (width, height) = fit(artboard(&self.project), view.screen.size());
+        self.media.take_wait();
+        view.gpu.take_upload_time();
         let start = Instant::now();
         let (picture, skipped) = view.gpu.draw(
             &self.project,
@@ -77,12 +109,29 @@ impl App {
             Options::default(),
             &self.media,
         )?;
+        let drawn = start.elapsed();
+        if self.timing.is_some() {
+            view.gpu.wait()?;
+        }
+        let finished = start.elapsed();
         if !view.gpu.show(&mut view.screen, &picture)? {
             self.pacer.redraw();
         }
         if playing {
             self.drawing.0 += start.elapsed();
             self.drawing.1 += 1;
+            if let Some(sum) = &mut self.timing {
+                let (decode, upload) = (self.media.take_wait(), view.gpu.take_upload_time());
+                sum.decode += decode;
+                sum.upload += upload;
+                sum.cpu += drawn.saturating_sub(decode + upload);
+                sum.gpu += finished - drawn;
+                sum.show += start.elapsed() - finished;
+            }
+        }
+        if self.media.take_stale() {
+            self.pacer.stale(playing);
+            self.retried = Instant::now();
         }
         view.picture = Some(picture);
         for what in skipped {
@@ -92,12 +141,33 @@ impl App {
             }
         }
         view.window.set_title(&format!(
-            "Mooxel  {:.2} s  shown {}  dropped {}",
+            "Mooxel  {:.2} s  shown {}  dropped {}  late {}{}",
             frame as f64 / self.fps,
             self.pacer.shown,
-            self.pacer.dropped
+            self.pacer.dropped,
+            self.pacer.late,
+            match self.proxying {
+                0 => String::new(),
+                n => format!("  making {n} proxies"),
+            }
         ));
         Ok(())
+    }
+
+    fn watch_proxies(&mut self) {
+        let left = self.media.proxies_pending();
+        if left == self.proxying {
+            return;
+        }
+        self.proxying = left;
+        for why in self.media.take_proxy_errors() {
+            eprintln!("no proxy: {why}");
+        }
+        if left == 0 {
+            println!("{} proxies in use", self.media.proxies());
+            // Show the paused frame from the new copy.
+            self.pacer.stale(false);
+        }
     }
 
     fn key(&mut self, key: &Key, down: bool, repeat: bool) {
@@ -155,6 +225,8 @@ impl App {
         // The first frame compiles the shaders, so draw it before the clock starts.
         let (width, height) = fit(board, screen.size());
         gpu.draw(&self.project, 0.0, width, height, Options::default(), &self.media)?;
+        self.media.take_wait();
+        gpu.take_upload_time();
         self.view = Some(View {
             window,
             gpu,
@@ -231,45 +303,60 @@ fn base64(bytes: &[u8]) -> String {
     s
 }
 
-/// A project file, or one made to show a video `layers` times.
-fn load(tools: &Tools, path: &Path, layers: usize) -> Result<Project, String> {
-    let named = |e: std::io::Error| format!("{}: {e}", path.display());
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
-        let text = std::fs::read_to_string(path).map_err(named)?;
+/// A project file, or one made to show videos in `layers` layers.
+fn load(tools: &Tools, paths: &[PathBuf], layers: usize) -> Result<Project, String> {
+    let first = paths.first().ok_or("give a project (.json) or video files")?;
+    let named = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
+    let is_project = |path: &Path| path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    if paths.iter().any(|p| is_project(p)) {
+        if paths.len() > 1 {
+            return Err("give one project, or videos only".into());
+        }
+        let text = std::fs::read_to_string(first).map_err(|e| named(first, e))?;
         return mx_import::import(&text).map_err(|e| e.to_string());
     }
-    let duration = probe(tools, path)?.duration;
-    if duration <= 0.0 {
-        return Err("the file has no known length".into());
+    let layers = layers.max(paths.len());
+    let mut duration = 0.0_f64;
+    let mut assets = Vec::new();
+    for (i, path) in paths.iter().enumerate() {
+        let length = probe(tools, path)?.duration;
+        if length <= 0.0 {
+            return Err(format!("{}: the file has no known length", path.display()));
+        }
+        // Shorter videos loop until the longest ends.
+        duration = duration.max(length);
+        let url = format!(
+            "data:video/mp4;base64,{}",
+            base64(&std::fs::read(path).map_err(|e| named(path, e))?)
+        );
+        assets.push(json!({"id": format!("s{i}"), "name": "video", "kind": "video", "data": url}));
     }
-    let url = format!("data:video/mp4;base64,{}", base64(&std::fs::read(path).map_err(named)?));
-    let document = |board: [f64; 2]| {
-        let list: Vec<_> = (0..layers.max(1))
+    let document = |board: [f64; 2], assets: &[serde_json::Value]| {
+        let list: Vec<_> = (0..layers)
             .map(|i| {
                 // One layer fills the canvas. Several are half size, each stepped right and down.
                 let [w, h] = board.map(|v| if layers > 1 { v / 2.0 } else { v });
-                let step = i as f64 / layers.max(1) as f64;
+                let step = i as f64 / layers as f64;
                 let css = format!("left:{}px;top:{}px;width:{w}px;height:{h}px", step * w, step * h);
                 let muted = if i == 0 { "0" } else { "1" };
-                let media = json!({"kind": "video", "data": {"assetId": "s", "vMuted": muted}});
+                let media = json!({"kind": "video", "data": {"assetId": format!("s{}", i % paths.len()), "vMuted": muted}});
                 json!({"id": format!("v{i}"), "type": "image", "css": css, "media": media})
             })
             .collect();
-        let doc = json!({"schema": "mooxel.project", "version": 1,
-            "assets": [{"id": "s", "name": "video", "kind": "video", "data": url}],
+        let doc = json!({"schema": "mooxel.project", "version": 1, "assets": assets,
             "doc": {"v": 1, "duration": duration, "ratio": "16:9 — 1920×1080",
                 "bg": {"mode": "solid", "color": "#000000"}, "p1": {}, "layers": list, "state": {}}});
         mx_import::import(&doc.to_string()).map_err(|e| e.to_string())
     };
     // The canvas is measured in the editor's CSS pixels, which only the project can say.
-    let board = artboard(&document([1.0, 1.0])?);
-    document(board)
+    let board = artboard(&document([1.0, 1.0], &[])?);
+    document(board, &assets)
 }
 
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
-    let (mut path, mut fps, mut layers, mut auto) = (None, 30.0_f64, 1, false);
-    let mut proxy = None;
+    let (mut paths, mut fps, mut layers, mut auto) = (Vec::new(), 30.0_f64, 1, false);
+    let (mut proxy, mut timing) = (None, false);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a number"));
         match arg.as_str() {
@@ -277,28 +364,35 @@ fn main() -> Result<(), String> {
             "--layers" => layers = value()?.parse().map_err(|_| "--layers needs a whole number")?,
             "--proxy" => proxy = Some(value()?.parse().map_err(|_| "--proxy needs a height in pixels")?),
             "--auto" => auto = true,
-            _ => path = Some(arg),
+            "--timing" => timing = true,
+            _ if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
+            _ => paths.push(PathBuf::from(arg)),
         }
     }
     if !(fps > 0.0 && fps <= 240.0) {
         return Err("--fps must be between 0 and 240".into());
     }
-    let path = path.ok_or("give a project (.json) or a video file")?;
     let tools = Tools::find()?;
-    let project = load(&tools, Path::new(&path), layers)?;
+    let project = load(&tools, &paths, layers)?;
     let duration = project.duration.as_ref().and_then(|d| d.as_f64()).unwrap_or(0.0);
     if duration <= 0.0 {
         return Err("the project has no duration".into());
     }
-    let media = match proxy {
-        Some(height) => {
+    let mut media = match proxy {
+        Some(height) if auto => {
             println!("making proxies...");
             let media = Media::with_proxies(&tools, &project, height)?;
-            println!("{} made", media.proxies());
+            println!("{} in use", media.proxies());
             media
         }
+        Some(height) => Media::with_background_proxies(&tools, &project, height)?,
         None => Media::new(&tools, &project)?,
     };
+    media.set_live(true);
+    let proxying = media.proxies_pending();
+    if proxying > 0 {
+        println!("making {proxying} proxies while playing");
+    }
     for (what, why) in &media.problems {
         eprintln!("{what:?}: {why}");
     }
@@ -321,6 +415,10 @@ fn main() -> Result<(), String> {
         drawing: (Duration::ZERO, 0),
         reported: Vec::new(),
         failed: None,
+        looked: Instant::now(),
+        retried: Instant::now(),
+        proxying,
+        timing: timing.then(Timing::default),
     };
     let events = EventLoop::new().map_err(|e| e.to_string())?;
     events.run_app(&mut app).map_err(|e| e.to_string())?;
@@ -329,8 +427,26 @@ fn main() -> Result<(), String> {
     }
     let ms = app.drawing.0.as_secs_f64() * 1000.0 / f64::from(app.drawing.1.max(1));
     println!(
-        "shown {}, dropped {}, {ms:.1} ms to draw a frame",
-        app.pacer.shown, app.pacer.dropped
+        "shown {}, dropped {}, late {}, {ms:.1} ms to draw a frame{}",
+        app.pacer.shown,
+        app.pacer.dropped,
+        app.pacer.late,
+        app.view
+            .as_ref()
+            .and_then(|v| v.picture.as_ref())
+            .map(|p| format!(" at {}x{}", p.size().0, p.size().1))
+            .unwrap_or_default()
     );
+    if let Some(sum) = app.timing {
+        let each = |d: Duration| d.as_secs_f64() * 1000.0 / f64::from(app.drawing.1.max(1));
+        println!(
+            "per frame: decode wait {:.1} ms, upload {:.1} ms, other CPU {:.1} ms, GPU {:.1} ms, show {:.1} ms",
+            each(sum.decode),
+            each(sum.upload),
+            each(sum.cpu),
+            each(sum.gpu),
+            each(sum.show)
+        );
+    }
     Ok(())
 }

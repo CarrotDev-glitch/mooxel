@@ -33,6 +33,10 @@ pub struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipelines: pass::Cache,
+    /// The last picture worth keeping between frames, under what it was made from.
+    kept: std::sync::Mutex<Option<(String, pass::Image)>>,
+    /// Nanoseconds spent uploading.
+    uploaded: std::sync::atomic::AtomicU64,
     pub adapter: wgpu::AdapterInfo,
     handle: wgpu::Adapter,
 }
@@ -45,7 +49,9 @@ impl Gpu {
     /// A device that can also draw to `surface`, if one is given.
     fn with_instance(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Result<Self, String> {
         pollster::block_on(async {
+            // A laptop with two GPUs otherwise tends to give the slower one. `WGPU_POWER_PREF=low` asks for it.
             let mut options = wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::HighPerformance),
                 compatible_surface: surface,
                 ..Default::default()
             };
@@ -64,6 +70,8 @@ impl Gpu {
                 device,
                 queue,
                 pipelines: Default::default(),
+                kept: Default::default(),
+                uploaded: Default::default(),
                 adapter: adapter.get_info(),
                 handle: adapter,
             })

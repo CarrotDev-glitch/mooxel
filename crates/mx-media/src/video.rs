@@ -5,11 +5,18 @@ use crate::{command, Tools, Video};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
-use std::sync::mpsc::{sync_channel, Receiver};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, TryRecvError};
+use std::time::{Duration, Instant};
 
+/// A process still seeking is kept for requests this far ahead, so that playing on does not restart it every frame.
+const WAIT_AHEAD: usize = 240;
 /// Further ahead than this, seeking is used instead of reading every frame in between.
 const READ_AHEAD: usize = 48;
 const MAX_RUNS: usize = 3;
+/// How long [`Decoder::try_frame`] waits for a frame that is nearly there, so that ordinary jitter is not lateness.
+const PATIENCE: Duration = Duration::from_millis(8);
+/// A process that is still seeking is not replaced while it has been asked about this recently.
+const IN_USE: Duration = Duration::from_millis(200);
 /// Memory for the frames one process decodes ahead: eight at 1080p, one at least.
 const AHEAD_BYTES: usize = 64 * 1024 * 1024;
 
@@ -19,6 +26,10 @@ struct Run {
     frames: Receiver<std::io::Result<Vec<u8>>>,
     /// The index of the frame the next read returns.
     next: usize,
+    /// Whether any frame has arrived. Until then the process is still seeking.
+    started: bool,
+    /// When a frame was last asked of it.
+    asked: Instant,
 }
 
 impl Drop for Run {
@@ -57,33 +68,68 @@ impl Decoder {
         self.starts
     }
 
-    /// Frame `index` as RGBA with straight alpha.
+    /// Frame `index` as RGBA with straight alpha. Waits for it.
     pub fn frame(&mut self, index: usize) -> Result<Vec<u8>, String> {
+        match self.read(index, true)? {
+            Some((_, pixels)) => Ok(pixels),
+            None => Err(format!("ffmpeg gave no frame {index}")),
+        }
+    }
+
+    /// Like [`Decoder::frame`] but waits a few milliseconds at most. Returns the newest frame up to `index` that has arrived since the
+    /// last call, with its number, which is below `index` while the process is behind. `None` if nothing has arrived.
+    pub fn try_frame(&mut self, index: usize) -> Result<Option<(usize, Vec<u8>)>, String> {
+        self.read(index, false)
+    }
+
+    fn read(&mut self, index: usize, wait: bool) -> Result<Option<(usize, Vec<u8>)>, String> {
         let index = index.min(self.video.times.len() - 1);
-        let reachable = self.runs.iter().position(|r| index >= r.next && index - r.next < READ_AHEAD);
+        let reachable = self.runs.iter().position(|r| {
+            let ahead = if r.started { READ_AHEAD } else { WAIT_AHEAD };
+            index >= r.next && index - r.next < ahead
+        });
         let mut run = match reachable {
             Some(at) => self.runs.remove(at),
             None => {
                 if self.runs.len() >= MAX_RUNS {
-                    self.runs.remove(0);
+                    // Without waiting, a process that is still seeking must be left to arrive, or clips that read
+                    // many places of one file would keep replacing each other's and none would ever get a frame.
+                    let spare = self.runs.iter().position(|r| wait || r.started || r.asked.elapsed() > IN_USE);
+                    match spare {
+                        Some(at) => drop(self.runs.remove(at)),
+                        None => return Ok(None),
+                    }
                 }
                 self.start(index)?
             }
         };
-        let pixels = loop {
+        run.asked = Instant::now();
+        let deadline = run.asked + PATIENCE;
+        let mut newest = None;
+        while run.next <= index {
+            let received = if wait {
+                run.frames.recv().map_err(|_| TryRecvError::Disconnected)
+            } else {
+                run.frames
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .map_err(|e| match e {
+                        RecvTimeoutError::Timeout => TryRecvError::Empty,
+                        RecvTimeoutError::Disconnected => TryRecvError::Disconnected,
+                    })
+            };
             // A run that fails is dropped here, which ends its process.
-            let pixels = match run.frames.recv() {
+            let pixels = match received {
                 Ok(Ok(pixels)) => pixels,
                 Ok(Err(e)) => return Err(format!("ffmpeg stopped before frame {index}: {e}")),
-                Err(_) => return Err(format!("ffmpeg stopped before frame {index}")),
+                Err(TryRecvError::Disconnected) => return Err(format!("ffmpeg stopped before frame {index}")),
+                Err(TryRecvError::Empty) => break,
             };
+            newest = Some((run.next, pixels));
             run.next += 1;
-            if run.next > index {
-                break pixels;
-            }
-        };
+            run.started = true;
+        }
         self.runs.push(run);
-        Ok(pixels)
+        Ok(newest)
     }
 
     fn start(&mut self, index: usize) -> Result<Run, String> {
@@ -122,6 +168,8 @@ impl Decoder {
             child,
             frames,
             next: index,
+            started: false,
+            asked: Instant::now(),
         };
         std::thread::Builder::new()
             .name("mx-decode".into())

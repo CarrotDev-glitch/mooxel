@@ -653,8 +653,9 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
             .video_effects_image(&picture, stack, at, Part::Effects, layer_mask.as_ref())?;
     }
 
-    // Averaging several samples keeps a large picture from shimmering when it is shrunk.
-    let samples = [0, 1].map(|i| (1.0 / scale[i]).ceil().clamp(1.0, 4.0));
+    // Averaging several samples keeps a large picture from shimmering when it is shrunk. What counts is how far
+    // the stored pixels are shrunk, which for a proxy is much less than the original.
+    let samples = [0, 1].map(|i| (stored[i] / scale[i]).ceil().clamp(1.0, 4.0));
     let p = [
         region.inset[0],
         region.inset[1],
@@ -677,7 +678,7 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
     let (w, h) = region.size;
     let mut boxed = scene.gpu.run(include_str!("../fit.wgsl"), w, h, &[&picture], &[&p])?;
 
-    // The picture's own sliders, on the CPU. `filters` stays empty for most clips.
+    // The picture's own sliders. `filters` stays empty for most clips. Only a blur needs the CPU.
     let mut filters = Vec::new();
     let percent = [
         ("br", style::Filter::Brightness as fn(f64) -> style::Filter),
@@ -707,7 +708,9 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
         filters.push(style::Filter::Sepia(sepia / 100.0));
     }
 
-    if !filters.is_empty() {
+    if !filters.iter().any(|f| matches!(f, style::Filter::Blur(_))) {
+        boxed = scene.gpu.colour_filters(&boxed, &filters)?;
+    } else {
         let mut buffer = Buffer::from_frame(&scene.gpu.download(&boxed)?);
         for f in filters {
             buffer.filter(f, px);
@@ -715,6 +718,7 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
         boxed = scene.gpu.upload(&buffer.to_frame())?;
     }
 
+    let mut moved = false;
     for running in time::transitions(data, clip, scene.t) {
         // A dip across two clips replaces the dip of the one on top.
         if running.id == "dip" && scene.dips.contains_key(&layer.id) {
@@ -730,11 +734,17 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
             at: region.inset,
         };
         boxed = scene.gpu.place_image(&boxed, &look, px, place, region.size)?;
+        moved = true;
     }
 
     // The media box hides what overflows it, with its rounded corners.
     let (corners, ellipse) = radii(layer, styles, region.css_size);
     let [tl, tr, br, bl] = corners.map(|r| r * px);
+    // Square corners on whole pixels cut nothing that `fit.wgsl` has not already left empty.
+    let whole = region.inset.iter().chain(&region.box_size).all(|v| (v - v.round()).abs() < 1e-6);
+    if !moved && !ellipse && whole && corners.iter().all(|r| *r <= 0.0) {
+        return Ok(Some(boxed));
+    }
     let p = [
         region.inset[0],
         region.inset[1],

@@ -53,6 +53,10 @@ impl Feed {
         self.transport.state()
     }
 
+    pub fn transport(&self) -> &Transport {
+        &self.transport
+    }
+
     /// Seeks, plays, pauses or shuttles.
     pub fn control<R>(&mut self, f: impl FnOnce(&mut Transport) -> R) -> R {
         let before = (self.transport.time(), self.transport.state());

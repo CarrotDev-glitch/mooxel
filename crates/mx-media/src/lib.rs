@@ -3,6 +3,7 @@
 
 mod audio;
 mod probe;
+mod proxy;
 mod source;
 mod video;
 

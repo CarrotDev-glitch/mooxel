@@ -1,6 +1,6 @@
 //! The media of a project, as the renderer asks for it.
 
-use crate::{command, decode_audio, probe, Decoder, Info, Tools, Video};
+use crate::{decode_audio, probe, proxy, Decoder, Info, Tools, Video};
 use mx_audio::mix::AudioSource;
 use mx_audio::Stereo;
 use mx_model::{LayerId, Project};
@@ -8,10 +8,11 @@ use mx_render::media::{MediaSource, Stills};
 use mx_render::Frame;
 use serde_json::Value;
 use std::collections::{BTreeMap, VecDeque};
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 /// Decoded pictures kept for scrubbing back and forth.
 const CACHE_BYTES: usize = 512 * 1024 * 1024;
@@ -50,19 +51,76 @@ impl Drop for TempFile {
     }
 }
 
+struct Source {
+    decoder: Decoder,
+    /// Whether it reads a proxy.
+    proxy: bool,
+}
+
 struct Open {
     // Declared first, so the process ends before its file is removed (Windows needs this).
-    decoder: Option<Mutex<Decoder>>,
+    source: Option<Mutex<Source>>,
     info: Info,
     /// Decoded on first use.
     audio: OnceLock<Result<Stereo, String>>,
-    /// The small copy the decoder reads instead of `file`.
-    proxy: Option<TempFile>,
+    /// Set if the file is to be read through a proxy.
+    want: Option<Wanted>,
+    /// A proxy that is not kept, because there is no cache folder.
+    scratch: Option<TempFile>,
     file: TempFile,
     tools: Tools,
 }
 
-type Key = (usize, usize);
+struct Wanted {
+    height: u32,
+    /// Where it is kept. `None` without a cache folder.
+    path: Option<PathBuf>,
+}
+
+impl Open {
+    /// Reads from the proxy at `path` from now on.
+    fn use_proxy(&self, path: &std::path::Path, video: Video) {
+        if let Some(source) = &self.source {
+            let mut source = source.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            *source = Source {
+                decoder: Decoder::new(&self.tools, path, video),
+                proxy: true,
+            };
+        }
+    }
+
+    /// Makes the missing proxy and switches to it.
+    fn make_proxy(&self, stop: &AtomicBool) -> Result<(), String> {
+        let (Some(want), Some(video)) = (&self.want, &self.info.video) else {
+            return Ok(());
+        };
+        let scratch;
+        let path = match (&want.path, &self.scratch) {
+            (Some(path), _) => path,
+            (None, Some(file)) => {
+                scratch = file.0.with_extension("mov");
+                &scratch
+            }
+            (None, None) => return Err("there is nowhere to put the proxy".into()),
+        };
+        let small = proxy::make(&self.tools, &self.file.0, path, video, want.height, stop)?;
+        self.use_proxy(path, small);
+        Ok(())
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        // The process goes first, then the unkept proxy it was reading.
+        self.source = None;
+        if let Some(file) = &self.scratch {
+            let _ = std::fs::remove_file(file.0.with_extension("mov"));
+        }
+    }
+}
+
+/// Which file, whether from the proxy, and the frame number.
+type Key = (usize, bool, usize);
 
 /// Least recently used first.
 #[derive(Default)]
@@ -72,6 +130,10 @@ struct Cache {
 }
 
 impl Cache {
+    fn has(&self, key: Key) -> bool {
+        self.frames.iter().any(|f| f.0 == key)
+    }
+
     fn get(&mut self, key: Key) -> Option<Vec<u8>> {
         let at = self.frames.iter().position(|f| f.0 == key)?;
         let entry = self.frames.remove(at)?;
@@ -95,7 +157,19 @@ impl Cache {
 
 pub struct Media {
     stills: Stills,
-    files: Vec<Open>,
+    /// Stops and joins the proxy thread.
+    making: Option<JoinHandle<()>>,
+    stop: Arc<AtomicBool>,
+    pending: Arc<AtomicUsize>,
+    failed: Arc<Mutex<Vec<String>>>,
+    /// Never wait for a picture, see [`Media::set_live`].
+    live: bool,
+    /// The picture each layer showed last.
+    shown: Mutex<BTreeMap<LayerId, Key>>,
+    stale: AtomicBool,
+    /// Nanoseconds spent getting pictures since [`Media::take_wait`].
+    waited: AtomicU64,
+    files: Vec<Arc<Open>>,
     layers: BTreeMap<LayerId, usize>,
     cache: Mutex<Cache>,
     /// Clips whose file could not be opened, with the reason. They render as missing.
@@ -108,21 +182,104 @@ impl Media {
         Self::open(tools, project, None)
     }
 
-    /// Like [`Media::new`], but video taller than `height` is first copied to a smaller file that is quick to
-    /// decode and to seek in, for preview. This takes a while. Video with transparency is used as it is.
+    /// Like [`Media::new`], but video taller than `height` is read from a smaller copy that is quick to decode and
+    /// to seek in, for preview. Copies are kept between runs. Making a missing one takes a while, and this waits for
+    /// it. Video with transparency is used as it is.
     pub fn with_proxies(tools: &Tools, project: &Project, height: u32) -> Result<Self, String> {
-        Self::open(tools, project, Some(height.max(16)))
+        let mut out = Self::open(tools, project, Some(height.max(16)))?;
+        let never = AtomicBool::new(false);
+        let mut problems = Vec::new();
+        for (at, open) in out.files.iter().enumerate() {
+            if open.needs_proxy() {
+                // Without a proxy the clip still plays from the original.
+                if let Err(e) = open.make_proxy(&never) {
+                    let layer = out.layers.iter().find(|l| *l.1 == at).map(|l| l.0.clone());
+                    problems.extend(layer.map(|id| (id, format!("no proxy: {e}"))));
+                }
+            }
+        }
+        out.problems.extend(problems);
+        out.trim();
+        Ok(out)
+    }
+
+    /// Like [`Media::with_proxies`], but returns at once. Missing copies are made one after another in the
+    /// background, and each file plays from the original until its copy is ready.
+    pub fn with_background_proxies(tools: &Tools, project: &Project, height: u32) -> Result<Self, String> {
+        let mut out = Self::open(tools, project, Some(height.max(16)))?;
+        out.trim();
+        let missing: Vec<_> = out.files.iter().filter(|f| f.needs_proxy()).cloned().collect();
+        if missing.is_empty() {
+            return Ok(out);
+        }
+        out.pending.store(missing.len(), Ordering::SeqCst);
+        let (stop, pending, failed) = (out.stop.clone(), out.pending.clone(), out.failed.clone());
+        let thread = std::thread::Builder::new().name("mx-proxy".into()).spawn(move || {
+            for open in missing {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                if let Err(e) = open.make_proxy(&stop) {
+                    failed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(e);
+                }
+                pending.fetch_sub(1, Ordering::SeqCst);
+            }
+        });
+        out.making = Some(thread.map_err(|e| e.to_string())?);
+        Ok(out)
+    }
+
+    fn trim(&self) {
+        if let Some(folder) = proxy::folder() {
+            let used: Vec<_> = self.files.iter().filter_map(|f| f.want.as_ref()?.path.clone()).collect();
+            proxy::trim(&folder, &used);
+        }
     }
 
     /// How many files are read through a proxy.
     pub fn proxies(&self) -> usize {
-        self.files.iter().filter(|f| f.proxy.is_some()).count()
+        let proxied = |f: &&Arc<Open>| f.source.as_ref().is_some_and(|s| s.lock().is_ok_and(|s| s.proxy));
+        self.files.iter().filter(proxied).count()
+    }
+
+    /// How many proxies are still to be made in the background.
+    pub fn proxies_pending(&self) -> usize {
+        self.pending.load(Ordering::SeqCst)
+    }
+
+    /// Why background proxies could not be made, each reported once.
+    pub fn take_proxy_errors(&self) -> Vec<String> {
+        std::mem::take(&mut *self.failed.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+    }
+
+    /// For playback in a window. A layer that has already shown a picture is not waited for: while its new one is
+    /// being decoded it gets the old one, and [`Media::take_stale`] says so. Leave this off to export or compare.
+    pub fn set_live(&mut self, live: bool) {
+        self.live = live;
+    }
+
+    /// Whether, since the last call, any picture handed out was older than the one asked for.
+    pub fn take_stale(&self) -> bool {
+        self.stale.swap(false, Ordering::SeqCst)
+    }
+
+    /// The time spent getting video pictures since the last call.
+    pub fn take_wait(&self) -> Duration {
+        Duration::from_nanos(self.waited.swap(0, Ordering::SeqCst))
     }
 
     fn open(tools: &Tools, project: &Project, proxy: Option<u32>) -> Result<Self, String> {
         let assets = project.assets().map_err(|e| e.to_string())?;
         let mut out = Self {
             stills: Stills::new(project)?,
+            making: None,
+            stop: Arc::default(),
+            pending: Arc::default(),
+            failed: Arc::default(),
+            live: false,
+            shown: Mutex::default(),
+            stale: AtomicBool::new(false),
+            waited: AtomicU64::new(0),
             files: Vec::new(),
             layers: BTreeMap::new(),
             cache: Mutex::default(),
@@ -149,17 +306,11 @@ impl Media {
                 out.layers.insert(layer.id.clone(), at);
                 continue;
             }
-            match open(tools, url) {
-                Ok(mut file) => {
-                    if let Some(height) = proxy {
-                        // Without a proxy the clip still plays from the original.
-                        if let Err(e) = add_proxy(&mut file, height) {
-                            out.problems.push((layer.id.clone(), format!("no proxy: {e}")));
-                        }
-                    }
+            match open(tools, url, proxy) {
+                Ok(file) => {
                     seen.insert(url, out.files.len());
                     out.layers.insert(layer.id.clone(), out.files.len());
-                    out.files.push(file);
+                    out.files.push(Arc::new(file));
                 }
                 Err(e) => out.problems.push((layer.id.clone(), e)),
             }
@@ -172,65 +323,104 @@ impl Media {
     }
 }
 
-fn open(tools: &Tools, url: &str) -> Result<Open, String> {
+fn open(tools: &Tools, url: &str, proxy_height: Option<u32>) -> Result<Open, String> {
     let (head, body) = url.split_once(',').ok_or("the file is not embedded in the project")?;
     if !head.starts_with("data:") || !head.ends_with(";base64") {
         return Err("the file is not embedded in the project".into());
     }
-    let file = TempFile::new(&mx_color::project::base64(body)?)?;
+    let bytes = mx_color::project::base64(body)?;
+    let file = TempFile::new(&bytes)?;
     let info = probe(tools, &file.0)?;
-    let decoder = info.video.clone().map(|v| Mutex::new(Decoder::new(tools, &file.0, v)));
-    Ok(Open {
-        decoder,
+    let large = |height: u32| info.video.as_ref().is_some_and(|v| v.height > height && !v.alpha);
+    let want = proxy_height.filter(|h| large(*h)).map(|height| Wanted {
+        height,
+        path: proxy::folder().map(|f| f.join(proxy::name(&bytes, height))),
+    });
+    // Without a cache folder the proxy goes next to the temporary copy and leaves with it.
+    let scratch = match &want {
+        Some(Wanted { path: None, .. }) => Some(TempFile::new(&[])?),
+        _ => None,
+    };
+    let source = info.video.clone().map(|v| {
+        Mutex::new(Source {
+            decoder: Decoder::new(tools, &file.0, v),
+            proxy: false,
+        })
+    });
+    let open = Open {
+        source,
         info,
         audio: OnceLock::new(),
-        proxy: None,
+        want,
+        scratch,
         file,
         tools: tools.clone(),
-    })
-}
-
-/// Motion JPEG: every frame stands alone, and every FFmpeg build can write it.
-fn add_proxy(open: &mut Open, height: u32) -> Result<(), String> {
-    let Some(video) = open.info.video.as_ref().filter(|v| v.height > height && !v.alpha) else {
-        return Ok(());
     };
-    let file = TempFile::new(&[])?;
-    encode_proxy(&open.tools, &open.file.0, &file.0, video, height)?;
-    let mut small = probe(&open.tools, &file.0)?.video.ok_or("the proxy has no video")?;
-    if small.times.len() != video.times.len() {
-        return Err("the proxy's frames do not match the original's".into());
+    // One kept from an earlier run is used straight away.
+    if let (Some(path), Some(video)) = (open.want.as_ref().and_then(|w| w.path.as_ref()), &open.info.video) {
+        if let Some(small) = proxy::check(tools, path, video) {
+            open.use_proxy(path, small);
+        }
     }
-    small.matrix = "bt601";
-    open.decoder = Some(Mutex::new(Decoder::new(&open.tools, &file.0, small)));
-    open.proxy = Some(file);
-    Ok(())
+    Ok(open)
 }
 
-fn encode_proxy(tools: &Tools, from: &Path, to: &Path, video: &Video, height: u32) -> Result<(), String> {
-    let even = |v: u64| (v / 2).max(1) * 2;
-    let h = even(u64::from(height));
-    let w = even(u64::from(video.width) * h / u64::from(video.height));
-    // Frame `n` is stamped n/30 s, so none are merged or repeated whatever the original's timing.
-    let filter = format!(
-        "scale={w}:{h}:in_color_matrix={}:flags=bilinear+accurate_rnd+full_chroma_int,format=rgb24,\
-         scale=out_color_matrix=bt601:out_range=full,format=yuvj420p,setsar=1,settb=1/30,setpts=N",
-        video.matrix
-    );
-    let status = command(&tools.ffmpeg)
-        .args(["-v", "quiet", "-nostdin", "-y", "-protocol_whitelist", "file", "-i"])
-        .arg(from)
-        .args(["-map", "0:V:0", "-an", "-sn", "-dn", "-vf", &filter, "-fps_mode", "passthrough"])
-        .args(["-enc_time_base", "1:30", "-c:v", "mjpeg", "-q:v", "3", "-f", "mov"])
-        .arg(to)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map_err(|e| format!("ffmpeg did not start: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("ffmpeg could not make the proxy".into())
+impl Open {
+    fn needs_proxy(&self) -> bool {
+        self.want.is_some() && self.source.as_ref().is_some_and(|s| s.lock().is_ok_and(|s| !s.proxy))
+    }
+}
+
+impl Drop for Media {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.making.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Media {
+    fn video_frame(&self, layer: &LayerId, at: usize, seconds: f64) -> Result<Option<Frame>, String> {
+        let open = &self.files[at];
+        let Some(source) = &open.source else {
+            return Ok(None);
+        };
+        let mut source = source.lock().map_err(|_| "a decoder failed earlier")?;
+        // The frame is chosen by the original's timing, which a proxy does not keep.
+        let original = open.info.video.as_ref().ok_or("the file has no video")?;
+        let index = original.index(seconds);
+        let proxy = source.proxy;
+        let (width, height) = (source.decoder.video().width, source.decoder.video().height);
+        let mut cache = self.cache.lock().map_err(|_| "the frame cache failed earlier")?;
+        let mut shown = self.shown.lock().map_err(|_| "the frame cache failed earlier")?;
+        let wanted = (at, proxy, index);
+        if let Some(rgba) = cache.get(wanted) {
+            shown.insert(layer.clone(), wanted);
+            return Ok(Some(Frame { width, height, rgba }));
+        }
+        // The picture to fall back on. A layer that has none yet is waited for, so that nothing is left out.
+        let last = shown
+            .get(layer)
+            .copied()
+            .filter(|k| self.live && k.0 == at && k.1 == proxy && cache.has(*k));
+        let (number, rgba) = match last {
+            None => (index, source.decoder.frame(index)?),
+            Some(last) => match source.decoder.try_frame(index)? {
+                Some(got) => got,
+                None => {
+                    self.stale.store(true, Ordering::SeqCst);
+                    let rgba = cache.get(last).ok_or("the frame cache failed earlier")?;
+                    return Ok(Some(Frame { width, height, rgba }));
+                }
+            },
+        };
+        if number != index {
+            self.stale.store(true, Ordering::SeqCst);
+        }
+        cache.put((at, proxy, number), &rgba);
+        shown.insert(layer.clone(), (at, proxy, number));
+        Ok(Some(Frame { width, height, rgba }))
     }
 }
 
@@ -239,24 +429,10 @@ impl MediaSource for Media {
         let Some(&at) = self.layers.get(layer) else {
             return self.stills.frame(layer, seconds);
         };
-        let Some(decoder) = &self.files[at].decoder else {
-            return Ok(None);
-        };
-        let mut decoder = decoder.lock().map_err(|_| "a decoder failed earlier")?;
-        // The frame is chosen by the original's timing, which a proxy does not keep.
-        let original = self.files[at].info.video.as_ref().ok_or("the file has no video")?;
-        let index = original.index(seconds);
-        let (width, height) = (decoder.video().width, decoder.video().height);
-        let mut cache = self.cache.lock().map_err(|_| "the frame cache failed earlier")?;
-        let rgba = match cache.get((at, index)) {
-            Some(pixels) => pixels,
-            None => {
-                let pixels = decoder.frame(index)?;
-                cache.put((at, index), &pixels);
-                pixels
-            }
-        };
-        Ok(Some(Frame { width, height, rgba }))
+        let start = Instant::now();
+        let frame = self.video_frame(layer, at, seconds);
+        self.waited.fetch_add(start.elapsed().as_nanos() as u64, Ordering::SeqCst);
+        frame
     }
 
     fn natural_size(&self, layer: &LayerId) -> Option<(u32, u32)> {

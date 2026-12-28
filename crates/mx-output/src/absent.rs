@@ -35,4 +35,16 @@ impl Player {
     pub fn error(&self) -> Option<String> {
         match self.0 {}
     }
+
+    pub fn moved(&self) -> bool {
+        match self.0 {}
+    }
+
+    pub fn available() -> bool {
+        false
+    }
+
+    pub fn transport(&self) -> Transport {
+        match self.0 {}
+    }
 }

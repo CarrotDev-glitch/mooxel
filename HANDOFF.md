@@ -1,7 +1,79 @@
+# Mooxel port: Phase 3 handoff, sixth session (28 December 2026)
+
+Phase 3 is **not finished**; do not start Phase 4. Attach `Mooxel_full_slim_18.zip`. Nothing from the fifth or sixth
+session is pushed (`phase3-media` was at d535c2f, PR #4).
+
+## Changed (`phase3-finish.patch`, on top of slim 17)
+- Proxies are kept between runs (`MOOXEL_CACHE`, else `%LOCALAPPDATA%\Mooxel\proxies`; 4 GB, least recently used go
+  first) and can be made in the background (`Media::with_background_proxies`). They are copies of the user's video
+  left on disk. `--auto` still makes them before playing.
+- `Media::set_live` (on in `mx-play`): a layer that has shown a picture is not waited for beyond a few milliseconds.
+  Late frames are counted. A layer's first picture is still waited for.
+- The player is reopened when the default sound device changes or one appears (checked once a second, by name). A lost
+  device no longer leaves playback paused after reopening.
+- `mx-play` takes several videos, and `--timing`.
+- Picture sliders and plain colour filters run on the GPU unless a blur, layer effect or mask needs the CPU. The
+  gradient background is worked out once and copied.
+
+## Checked (Linux, Rust 1.91.1, software GPU)
+- `cargo test --all`: 122 passed. fmt, clippy.
+- Clippy for `x86_64-pc-windows-gnu` on `mx-play`, `mx-output`, `mx-media` (compiles `device.rs`; method as below).
+- Old against new renderer, 138 frames: 126 identical, the rest at most 2/255.
+- `mx-play` under Xvfb with two videos, `--proxy`, `--layers 8`, `--timing`.
+- No `.wgsl` file changed. Not run: Windows, a real GPU or sound device (so device switching is untried), GitHub CI.
+
+## Left in Phase 3
+1. On the PC: `mx-play a.mp4 b.mp4 --proxy 540 --layers 8 --auto --timing`. Read the GPU line and the times. Confirm
+   sound and sync, and switch the output device while playing. Compare with `MOOXEL_HWACCEL=auto`.
+2. If a frame still takes over 33 ms: reuse textures and submit once a frame, guided by `--timing`. (On a software
+   GPU "other CPU" also holds shader work, so those figures say nothing about the PC.)
+3. Still on the CPU: shapes, layer effects, blur filters, masks, mattes.
+4. Exit: smooth multi-layer playback, fps against the budgets.
+
+---
+
+# Mooxel port: Phase 3 handoff, fifth session (27 December 2026)
+
+Phase 3 is **not finished**; do not start Phase 4. Attach `Mooxel_full_slim_17.zip`. Its changes are not pushed
+(`phase3-media` was at d535c2f, PR #4).
+
+## Owner's PC (build of d535c2f, proxy made)
+`GPU: Intel RaptorLake-S Mobile Graphics (Vulkan)`, shown 1229, dropped 1035, 59.0 ms a frame. The screenshot shows
+eight layers. Whether sound was heard and stayed in sync was not reported.
+
+## Changed (`phase3-compose.patch`)
+- A normal layer without a matte, on an opaque canvas, is drawn straight onto it, scissored to where it can reach
+  (`Gpu::place_over`). Before: three whole-canvas passes a layer.
+- `fit.wgsl` sample count follows the stored (proxy) size, not the original's.
+- The `clip.wgsl` pass is skipped when it cannot cut anything.
+- The high-performance GPU is asked for; `WGPU_POWER_PREF=low` for the other.
+- `mx-play` prints the picture size with the frame time.
+
+## Checked (Linux, Rust 1.100.1, software GPU, 2 cores)
+`cargo test --all`, fmt, clippy. Old against new over 116 frames (sample projects and two video stacks): at most
+2/255 apart. `mx-play --proxy 540 --auto`, 1280x720, same clip:
+
+| layers | before | after |
+|---|---|---|
+| 1 | 110 ms | 52 ms |
+| 8 | 531 ms | 190 ms |
+
+Not run: Windows, a real GPU, GitHub CI.
+
+## Left in Phase 3
+1. Run the new build on the PC and read the GPU line and frame time. If still over 33 ms: time decode, upload and
+   GPU work separately, then reuse textures and submit once a frame.
+2. The eight test layers are one file, decoded once. Measure with different files.
+3. Items 1 to 4 of the fourth session below.
+
+---
+
 # Mooxel port: Phase 3 handoff, fourth session (27 December 2026)
 
+PR #4 (`phase3-media`) is pushed with CI green on Windows and Ubuntu at d535c2f. Phase 3 is still open: run `mx-play --proxy 540 --layers 8 --auto` on the owner's PC.
+
 Phase 3 is **not finished**; do not start Phase 4. `main` was still at `1f2de7f`, nothing of Phase 3 is pushed.
-Attach `Mooxel_full_slim_15.zip`.
+Attach `Mooxel_full_slim_16.zip`.
 
 ## Proxies
 `Media::with_proxies(tools, project, height)`, `mx-play --proxy 540`. Motion JPEG temp files, frames matched by number;

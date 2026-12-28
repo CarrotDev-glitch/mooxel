@@ -23,6 +23,12 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 pub struct Player {
     shared: Arc<Mutex<Shared>>,
     _stream: cpal::Stream,
+    /// The name of the device opened.
+    name: Option<String>,
+}
+
+fn default_name() -> Option<String> {
+    cpal::default_host().default_output_device()?.name().ok()
 }
 
 fn stream<T: SizedSample + FromSample<f32>>(
@@ -72,7 +78,27 @@ impl Player {
         .map_err(|e| e.to_string())?;
         // The stream runs all the time and is silent unless playing, so starting takes one buffer.
         stream.play().map_err(|e| e.to_string())?;
-        Ok(Self { shared, _stream: stream })
+        Ok(Self {
+            shared,
+            _stream: stream,
+            name: device.name().ok(),
+        })
+    }
+
+    /// Whether the default output device is now another one. The stream stays on the one it was opened on, so open a
+    /// new player then. Devices are told apart by name.
+    pub fn moved(&self) -> bool {
+        default_name().is_some_and(|now| Some(now) != self.name)
+    }
+
+    /// Whether there is a default device to open.
+    pub fn available() -> bool {
+        default_name().is_some()
+    }
+
+    /// The transport as it is now, to carry over to a new player.
+    pub fn transport(&self) -> Transport {
+        lock(&self.shared).feed.transport().clone()
     }
 
     /// Seeks, plays, pauses or shuttles.

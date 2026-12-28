@@ -71,6 +71,23 @@ impl Clock {
         }
     }
 
+    /// Whether there is now a better device to play on: the default changed, or one appeared where there was none.
+    /// Asks the system, so not for every frame.
+    pub fn moved(&self) -> bool {
+        match self {
+            Self::Device(player) => player.moved(),
+            Self::Silent { .. } => Player::available(),
+        }
+    }
+
+    /// Where playing is and what it is doing, to open another clock with.
+    pub fn transport(&self) -> Transport {
+        match self {
+            Self::Device(player) => player.transport(),
+            Self::Silent { transport, .. } => transport.clone(),
+        }
+    }
+
     /// Why the sound device stopped, if it did.
     pub fn error(&self) -> Option<String> {
         match self {
@@ -86,6 +103,12 @@ pub struct Pacer {
     last: Option<i64>,
     pub shown: u64,
     pub dropped: u64,
+    /// Frames first shown with an older picture in them, because decoding was behind.
+    pub late: u64,
+    /// The frame on screen is to be drawn again.
+    again: bool,
+    /// The frame on screen has been counted in `late`.
+    counted: bool,
 }
 
 impl Pacer {
@@ -94,8 +117,9 @@ impl Pacer {
     pub fn due(&mut self, t: f64, fps: f64, playing: bool) -> Option<i64> {
         let frame = (t * fps + 1e-6).floor() as i64;
         if self.last == Some(frame) {
-            return None;
+            return std::mem::take(&mut self.again).then_some(frame);
         }
+        (self.again, self.counted) = (false, false);
         if playing {
             if let Some(last) = self.last {
                 self.dropped += u64::try_from(frame - last - 1).unwrap_or(0);
@@ -104,6 +128,15 @@ impl Pacer {
         }
         self.last = Some(frame);
         Some(frame)
+    }
+
+    /// The frame just drawn had an old picture in it: hand it out again, without counting it as a new one.
+    pub fn stale(&mut self, playing: bool) {
+        self.again = true;
+        if playing && !self.counted {
+            self.late += 1;
+            self.counted = true;
+        }
     }
 
     /// Draw the next frame asked for even if its number is unchanged.
@@ -134,6 +167,18 @@ mod tests {
         // Scrubbing is not dropping.
         assert_eq!(p.due(2.0, 30.0, false), Some(60));
         assert_eq!((p.shown, p.dropped), (3, 3));
+    }
+
+    #[test]
+    fn a_stale_frame_is_drawn_again_and_counted_once() {
+        let mut p = Pacer::default();
+        assert_eq!(p.due(0.0, 30.0, true), Some(0));
+        p.stale(true);
+        assert_eq!(p.due(0.01, 30.0, true), Some(0));
+        p.stale(true);
+        assert_eq!(p.due(0.02, 30.0, true), Some(0));
+        assert_eq!(p.due(0.02, 30.0, true), None);
+        assert_eq!((p.shown, p.dropped, p.late), (1, 0, 1));
     }
 
     #[test]

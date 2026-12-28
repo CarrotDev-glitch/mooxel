@@ -21,6 +21,8 @@ Measure speed on your machine, and check the sound:
 
 `--proxy 540` first makes small preview copies of video taller than 540 pixels.
 
+The high-performance GPU is used; `WGPU_POWER_PREF=low` picks the other.
+
 Set `MOOXEL_HWACCEL=auto` (or `d3d11va`) to have FFmpeg try hardware decoding.
 
 Play something (Space, J K L, arrows, Home; `--auto` plays once, then prints frames shown and dropped):

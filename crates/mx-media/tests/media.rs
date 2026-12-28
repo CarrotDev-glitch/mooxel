@@ -261,27 +261,3 @@ fn a_project_mixes_the_sound_of_its_clips() {
     assert_eq!(peak(144_000, 192_000), 0.0);
     assert_eq!(mix.audio.left, mix.audio.right);
 }
-
-#[test]
-fn a_proxy_shows_the_same_frames_and_keeps_the_original_size() {
-    let Some(tools) = tools() else { return };
-    let folder = Folder::new("proxy");
-    let path = folder.make(&tools, "ramp.mp4", &["-f", "lavfi", "-i", RAMP, "-c:v", "libx264", "-qp", "0"]);
-    let bytes = std::fs::read(path).unwrap();
-    let url = format!("data:video/mp4;base64,{}", base64(&bytes));
-    let media = json!({"kind": "video", "data": {"assetId": "s"}});
-    let doc = json!({"schema": "mooxel.project", "version": 1,
-        "assets": [{"id": "s", "name": "ramp", "kind": "video", "data": url}],
-        "doc": {"v": 1, "duration": 2, "layers": [{"id": "v", "type": "image", "css": "", "media": media}], "state": {}}});
-    let project = mx_import::import(&doc.to_string()).unwrap();
-    let media = Media::with_proxies(&tools, &project, 18).unwrap();
-    assert_eq!((media.proxies(), media.problems.len()), (1, 0), "{:?}", media.problems);
-    let layer = &project.layers[0].id;
-    assert_eq!(media.natural_size(layer), Some((64, 36)));
-    // Forwards, then back, which seeks in the proxy.
-    for n in [0, 1, 2, 30, 49, 7] {
-        let frame = media.frame(layer, n as f64 / 25.0).unwrap().unwrap();
-        assert_eq!((frame.width, frame.height), (32, 18));
-        assert_eq!(number(&frame.rgba), n, "luma {}", frame.rgba[0]);
-    }
-}

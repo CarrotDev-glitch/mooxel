@@ -3,9 +3,11 @@
 
 use crate::{Frame, Gpu};
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
-pub(crate) type Cache = Mutex<HashMap<&'static str, wgpu::RenderPipeline>>;
+pub(crate) type Cache = Mutex<HashMap<(&'static str, bool), wgpu::RenderPipeline>>;
 
 /// An RGBA picture in GPU memory.
 #[derive(Debug, Clone)]
@@ -52,7 +54,40 @@ impl Gpu {
         Ok(Image { texture, width, height })
     }
 
+    /// A copy of the picture `make` returns, which is only called when `key` differs from the last call's.
+    pub(crate) fn kept(&self, key: &str, make: impl FnOnce() -> Result<Frame, String>) -> Result<Image, String> {
+        let mut kept = self.kept.lock().map_err(|e| e.to_string())?;
+        let source = match &*kept {
+            Some((k, image)) if k == key => image.clone(),
+            _ => {
+                let image = self.upload(&make()?)?;
+                *kept = Some((key.to_string(), image.clone()));
+                image
+            }
+        };
+        // The caller draws onto what it gets, so it gets its own.
+        let copy = self.image(source.width, source.height)?;
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_texture(source.texture.as_image_copy(), copy.texture.as_image_copy(), source.texture.size());
+        self.queue.submit([encoder.finish()]);
+        Ok(copy)
+    }
+
+    /// The CPU time spent handing pictures to the GPU since the last call.
+    pub fn take_upload_time(&self) -> Duration {
+        Duration::from_nanos(self.uploaded.swap(0, Ordering::Relaxed))
+    }
+
+    /// Waits until the GPU has done all it was given. For measuring.
+    pub fn wait(&self) -> Result<(), String> {
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     pub(crate) fn upload(&self, frame: &Frame) -> Result<Image, String> {
+        let start = Instant::now();
         let image = self.image(frame.width, frame.height)?;
         if frame.rgba.len() != frame.width as usize * frame.height as usize * 4 {
             return Err("frame data does not match its size".into());
@@ -67,6 +102,7 @@ impl Gpu {
             },
             image.texture.size(),
         );
+        self.uploaded.fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
         Ok(image)
     }
 
@@ -112,10 +148,10 @@ impl Gpu {
         Ok(image)
     }
 
-    fn pipeline(&self, shader: &'static str) -> Result<wgpu::RenderPipeline, String> {
+    fn pipeline(&self, shader: &'static str, over: bool) -> Result<wgpu::RenderPipeline, String> {
         let mut cache = self.pipelines.lock().map_err(|e| e.to_string())?;
         Ok(cache
-            .entry(shader)
+            .entry((shader, over))
             .or_insert_with(|| {
                 let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: None,
@@ -134,7 +170,11 @@ impl Gpu {
                         module: &module,
                         entry_point: Some("fs"),
                         compilation_options: Default::default(),
-                        targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            blend: over.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
                     }),
                     primitive: Default::default(),
                     depth_stencil: None,
@@ -156,7 +196,15 @@ impl Gpu {
         buffers: &[wgpu::Buffer],
     ) -> Result<Image, String> {
         let target = self.image(width, height)?;
-        let pipeline = self.pipeline(shader)?;
+        let pipeline = self.pipeline(shader, false)?;
+        let bind = self.bind(&pipeline, inputs, buffers);
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.encode(&mut encoder, &target, Default::default(), Some((&pipeline, &bind)));
+        self.queue.submit([encoder.finish()]);
+        Ok(target)
+    }
+
+    fn bind(&self, pipeline: &wgpu::RenderPipeline, inputs: &[&Image], buffers: &[wgpu::Buffer]) -> wgpu::BindGroup {
         let views: Vec<_> = inputs.iter().map(|i| i.texture.create_view(&Default::default())).collect();
         let entries: Vec<_> = views
             .iter()
@@ -168,15 +216,49 @@ impl Gpu {
                 resource,
             })
             .collect();
-        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
             entries: &entries,
-        });
+        })
+    }
+
+    /// Like [`Gpu::run`] with one input, but draws source-over onto `target`, and only inside `area`
+    /// (left, top, width, height). `target` must be opaque, or its colours come out premultiplied.
+    pub(crate) fn run_over(&self, shader: &'static str, target: &Image, area: [u32; 4], input: &Image, data: &[f32]) -> Result<(), String> {
+        let [x, y, width, height] = area;
+        if width == 0 || height == 0 {
+            return Ok(());
+        }
+        let pipeline = self.pipeline(shader, true)?;
+        let bind = self.bind(&pipeline, &[input], &[self.floats(data)]);
+        let view = target.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.encode(&mut encoder, &target, Default::default(), Some((&pipeline, &bind)));
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.set_scissor_rect(x, y, width, height);
+            pass.draw(0..3, 0..1);
+        }
         self.queue.submit([encoder.finish()]);
-        Ok(target)
+        Ok(())
+    }
+
+    fn floats(&self, values: &[f32]) -> wgpu::Buffer {
+        let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+        self.buffer(&bytes, wgpu::BufferUsages::STORAGE)
     }
 
     pub(crate) fn buffer(&self, bytes: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -192,13 +274,7 @@ impl Gpu {
 
     /// A pass whose buffers are read-only float arrays.
     pub(crate) fn run(&self, shader: &'static str, width: u32, height: u32, inputs: &[&Image], data: &[&[f32]]) -> Result<Image, String> {
-        let buffers: Vec<_> = data
-            .iter()
-            .map(|values| {
-                let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
-                self.buffer(&bytes, wgpu::BufferUsages::STORAGE)
-            })
-            .collect();
+        let buffers: Vec<_> = data.iter().map(|values| self.floats(values)).collect();
         self.draw_pass(shader, width, height, inputs, &buffers)
     }
 

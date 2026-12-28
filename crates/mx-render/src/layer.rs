@@ -73,6 +73,56 @@ fn inverse_homography(style: &Style, w: f64, h: f64, px: f64) -> Option<[f64; 9]
     (det.abs() > 1e-9).then(|| adj.map(|v| v / det))
 }
 
+struct Prepared {
+    source: Image,
+    /// Where the box starts inside `source`.
+    inset: [f64; 2],
+    /// Canvas pixel to box pixel.
+    inverse: [f64; 9],
+    values: Vec<f32>,
+}
+
+/// The canvas pixels `source` can reach: left, top, width, height. The whole canvas if the box crosses the
+/// horizon of its perspective.
+fn area(m: [f64; 9], source: &Image, inset: [f64; 2], canvas: (u32, u32)) -> [u32; 4] {
+    let whole = [0, 0, canvas.0, canvas.1];
+    // Box pixel to canvas pixel: the adjugate, which is the inverse up to a scale the division removes.
+    let [a, b, c, d, e, f, g, h, i] = m;
+    let to = [
+        e * i - f * h,
+        c * h - b * i,
+        b * f - c * e,
+        f * g - d * i,
+        a * i - c * g,
+        c * d - a * f,
+        d * h - e * g,
+        b * g - a * h,
+        a * e - b * d,
+    ];
+    // One source pixel more each way, for bilinear sampling and edge smoothing.
+    let xs = [-inset[0] - 1.0, f64::from(source.width) - inset[0] + 1.0];
+    let ys = [-inset[1] - 1.0, f64::from(source.height) - inset[1] + 1.0];
+    let mut low = [f64::INFINITY; 2];
+    let mut high = [f64::NEG_INFINITY; 2];
+    let mut side = 0.0;
+    for (x, y) in [(xs[0], ys[0]), (xs[1], ys[0]), (xs[0], ys[1]), (xs[1], ys[1])] {
+        let w = to[6] * x + to[7] * y + to[8];
+        if w.abs() < 1e-9 || w * side < 0.0 {
+            return whole;
+        }
+        side = w;
+        let at = [(to[0] * x + to[1] * y + to[2]) / w, (to[3] * x + to[4] * y + to[5]) / w];
+        for k in 0..2 {
+            low[k] = low[k].min(at[k]);
+            high[k] = high[k].max(at[k]);
+        }
+    }
+    let size = [canvas.0, canvas.1];
+    let from = [0, 1].map(|k| (low[k].floor() - 1.0).clamp(0.0, f64::from(size[k])) as u32);
+    let until = [0, 1].map(|k| (high[k].ceil() + 1.0).clamp(0.0, f64::from(size[k])) as u32);
+    [from[0], from[1], until[0].saturating_sub(from[0]), until[1].saturating_sub(from[1])]
+}
+
 /// Shader parameters for `layer.wgsl`. `w` and `h` are the box size, `inset` where the box starts in the source.
 fn parameters(style: &Style, inverse: [f64; 9], w: f64, h: f64, inset: [f64; 2]) -> Vec<f32> {
     let mut p = [0.0f64; 30];
@@ -173,6 +223,22 @@ impl<'a> Layer<'a> {
     }
 }
 
+/// One colour filter as `filter.wgsl` reads it: kind and amount.
+fn step(filter: Filter) -> [f32; 2] {
+    let (kind, amount) = match filter {
+        Filter::Brightness(v) => (0.0, v.max(0.0)),
+        Filter::Contrast(v) => (1.0, v.max(0.0)),
+        Filter::Saturate(v) => (2.0, v.max(0.0)),
+        Filter::Grayscale(v) => (3.0, v.max(0.0)),
+        Filter::Sepia(v) => (4.0, v.max(0.0)),
+        Filter::Invert(v) => (5.0, v.max(0.0)),
+        Filter::HueRotate(v) => (6.0, v),
+        // Not a colour filter: callers deal with it.
+        Filter::Blur(_) => (0.0, 1.0),
+    };
+    [kind, amount as f32]
+}
+
 impl Gpu {
     /// Applies filters, clip, mask, opacity and transform, in the order CSS applies them.
     /// `px` is the number of output pixels in one CSS pixel.
@@ -191,6 +257,39 @@ impl Gpu {
     }
 
     pub(crate) fn place_image(&self, image: &Image, style: &Style, px: f64, place: Placement, out: (u32, u32)) -> Result<Image, String> {
+        match self.prepare(image, style, px, place)? {
+            Some(p) => self.run(include_str!("layer.wgsl"), out.0, out.1, &[&p.source], &[&p.values]),
+            None => self.cleared(out.0, out.1, [0; 4]),
+        }
+    }
+
+    /// [`Gpu::place_image`] straight onto an opaque `canvas` in normal mode, shading only where the layer is.
+    pub(crate) fn place_over(&self, image: &Image, style: &Style, px: f64, place: Placement, canvas: &Image) -> Result<(), String> {
+        let Some(p) = self.prepare(image, style, px, place)? else {
+            return Ok(());
+        };
+        let area = area(p.inverse, &p.source, p.inset, (canvas.width, canvas.height));
+        self.run_over(include_str!("layer.wgsl"), canvas, area, &p.source, &p.values)
+    }
+
+    /// The CSS filters that only change colour, in order, keeping the picture's size. Blurs are left out: they
+    /// spread beyond the picture, which the caller has to allow for.
+    pub(crate) fn colour_filters(&self, image: &Image, filters: &[Filter]) -> Result<Image, String> {
+        let steps: Vec<f32> = filters
+            .iter()
+            .filter(|f| !matches!(f, Filter::Blur(_)))
+            .flat_map(|f| step(*f))
+            .collect();
+        if steps.is_empty() {
+            return Ok(image.clone());
+        }
+        let mut p = vec![(steps.len() / 2) as f32];
+        p.extend(steps);
+        self.run(include_str!("filter.wgsl"), image.width, image.height, &[image], &[&p])
+    }
+
+    /// Runs the filters and works out what `layer.wgsl` needs. `None` if the box cannot be seen.
+    fn prepare(&self, image: &Image, style: &Style, px: f64, place: Placement) -> Result<Option<Prepared>, String> {
         let mut current = image.clone();
         let mut inset = place.inset;
         let mut colour: Vec<f32> = Vec::new();
@@ -204,40 +303,34 @@ impl Gpu {
             Ok(())
         };
         for f in &style.filter {
-            let (kind, amount) = match *f {
-                Filter::Blur(r) => {
-                    if r * px > 0.05 {
-                        flush(&mut current, &mut colour)?;
-                        let (blurred, added) = self.gaussian_padded(&current, r * px)?;
-                        inset = inset.map(|v| v + f64::from(added));
-                        current = blurred;
-                    }
-                    continue;
+            if let Filter::Blur(r) = *f {
+                if r * px > 0.05 {
+                    flush(&mut current, &mut colour)?;
+                    let (blurred, added) = self.gaussian_padded(&current, r * px)?;
+                    inset = inset.map(|v| v + f64::from(added));
+                    current = blurred;
                 }
-                Filter::Brightness(v) => (0.0, v.max(0.0)),
-                Filter::Contrast(v) => (1.0, v.max(0.0)),
-                Filter::Saturate(v) => (2.0, v.max(0.0)),
-                Filter::Grayscale(v) => (3.0, v.max(0.0)),
-                Filter::Sepia(v) => (4.0, v.max(0.0)),
-                Filter::Invert(v) => (5.0, v.max(0.0)),
-                Filter::HueRotate(v) => (6.0, v),
-            };
-            colour.extend([kind, amount as f32]);
+            } else {
+                colour.extend(step(*f));
+            }
         }
         flush(&mut current, &mut colour)?;
         let [w, h] = place.size;
-        match inverse_homography(style, w, h, px) {
-            Some(mut inverse) => {
-                // Canvas pixel to box pixel: move by the box position first.
-                let [x, y] = place.at;
-                for row in inverse.chunks_mut(3) {
-                    row[2] -= row[0] * x + row[1] * y;
-                }
-                let p = parameters(style, inverse, w, h, inset);
-                self.run(include_str!("layer.wgsl"), out.0, out.1, &[&current], &[&p])
-            }
-            None => self.cleared(out.0, out.1, [0; 4]),
+        let Some(mut inverse) = inverse_homography(style, w, h, px) else {
+            return Ok(None);
+        };
+        // Canvas pixel to box pixel: move by the box position first.
+        let [x, y] = place.at;
+        for row in inverse.chunks_mut(3) {
+            row[2] -= row[0] * x + row[1] * y;
         }
+        let values = parameters(style, inverse, w, h, inset);
+        Ok(Some(Prepared {
+            source: current,
+            inset,
+            inverse,
+            values,
+        }))
     }
 
     /// Stacks layers, bottom first, over a background colour.
@@ -265,5 +358,62 @@ impl Gpu {
             canvas = self.pass(include_str!("unpremultiply.wgsl"), width, height, &[&mixed], &[&[1.0]])?;
         }
         Ok(canvas)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::style::Transform;
+
+    /// Drawing straight onto the canvas must give what placing, blending and unpremultiplying give.
+    #[test]
+    fn drawing_over_matches_the_blend_pass() -> Result<(), String> {
+        let gpu = Gpu::new()?;
+        let (w, h) = (96, 64);
+        let rgba = (0..24 * 16)
+            .flat_map(|i| [(i * 7 % 256) as u8, (i * 3 % 256) as u8, 200, (i % 256) as u8])
+            .collect();
+        let source = gpu.upload(&Frame {
+            width: 24,
+            height: 16,
+            rgba,
+        })?;
+        let turned = |a: f64| vec![Transform::Rotate(a)];
+        // Inside, rotated, hanging off each side, entirely outside, and behind a perspective.
+        let cases = [
+            ([8.0, 8.0], Vec::new(), 1.0),
+            ([30.5, 20.25], turned(33.0), 0.6),
+            ([-10.0, -6.0], turned(-12.0), 1.0),
+            ([84.0, 56.0], Vec::new(), 0.8),
+            ([300.0, 8.0], Vec::new(), 1.0),
+            (
+                [40.0, 20.0],
+                vec![Transform::Perspective(20.0), Transform::RotateY(80.0), Transform::Scale(3.0)],
+                1.0,
+            ),
+        ];
+        for (at, transform, opacity) in cases {
+            let style = Style {
+                transform,
+                opacity: Some(opacity),
+                ..Default::default()
+            };
+            let place = Placement {
+                size: [20.0, 12.0],
+                inset: [2.0, 2.0],
+                at,
+            };
+            let back = gpu.cleared(w, h, [40, 90, 130, 255])?;
+            let drawn = gpu.place_image(&source, &style, 1.0, place, (w, h))?;
+            let mixed = gpu.blend_images("normal", &back, &drawn, 0)?;
+            let expected = gpu.download(&gpu.run(include_str!("unpremultiply.wgsl"), w, h, &[&mixed], &[&[1.0]])?)?;
+            let canvas = gpu.cleared(w, h, [40, 90, 130, 255])?;
+            gpu.place_over(&source, &style, 1.0, place, &canvas)?;
+            let got = gpu.download(&canvas)?;
+            let worst = got.rgba.iter().zip(&expected.rgba).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(worst <= Some(2), "at {at:?}: off by {worst:?}");
+        }
+        Ok(())
     }
 }
