@@ -1,3 +1,88 @@
+# Mooxel port: Phase 3 handoff, ninth session (28 December 2026)
+
+Phase 3 code is done; its exit (smooth multi-layer playback, measured fps) still needs the owner's PC.
+Do not start Phase 4 until that passes. Attach `Mooxel_full_slim_23.zip`. Not pushed.
+
+## Changed (`phase3-effects.patch`)
+- CSS filters, drop shadows, masks and mattes run on the GPU for layers without layer effects.
+- Mask coverage is kept between frames (last 8). Blurs with sigma over 6 px run at a reduced size.
+- The CPU blur (layer effects, box shadows) uses all cores. New `mx-render` example `effects_time`.
+
+## Checked (Linux, software GPU, one core)
+`cargo test --all` (125 passed), fmt, clippy. ms a frame at 1600x900, only comparable with each other:
+shape blur 4853 to 663, shape drop shadow 11075 to 1055, video drop shadow 17903 to 1370, video mask 802 to 524.
+Not run: Windows, real GPU, CI, hardware decode.
+
+## Owner test
+    cargo run --release -p mx-render --example effects_time
+    cargo run --release -p mx-play -- <video> <video> --proxy 540 --layers 8 --fps 60 --auto --timing
+Then the same with `MOOXEL_HWACCEL=auto`; a project with shadows and masks; a 4K source; J, K, L; switching the
+sound device; CI on Windows.
+
+## Still on the CPU
+Layer effects, box shadows other than the topmost plain one, and shape drawing.
+
+---
+
+# Mooxel port: Phase 3 handoff, eighth session (28 December 2026)
+
+Attach `Mooxel_full_slim_21.zip`. This session's change is not pushed.
+
+## Owner's PC (slim 19, two videos, `--proxy 540 --layers 8 --fps 60`)
+Shown 4814, dropped 2, late 1, 5.2 ms a frame at 1762x991. Owner: "everything is perfect" (sync and device switching
+were asked about, not reported one by one).
+
+## Changed (`phase3-blur.patch`)
+- CSS blur on a video picture or layer now runs on the GPU (it was on the CPU) unless effects, shadows or masks need
+  the CPU anyway.
+
+## Checked (Linux, software GPU)
+`cargo test -p mx-render` (new test: within 2/255 of the CPU), fmt, clippy. Not timed. Not run: Windows, real GPU, CI.
+
+## Next session: complete Phase 3 (do not start Phase 4)
+1. **Shapes, layer effects, drop shadows, masks and mattes still run on the CPU.** A project using them could stutter;
+   none has been timed on a real GPU. Time such a project first (`mx-play project.json --auto --timing`; ask the owner
+   for one saved from the HTML editor), then move the slowest part to the GPU, with a test against the CPU result.
+   - Where: `scene.rs` (effects, shadows, masks; mattes read the frame back after `place_image`), `scene/content.rs`
+     (shapes, picture masks), `layer_fx.rs`, `buffer.rs`, `mask.rs`, `scene/matte.rs`.
+   - `Gpu::drop_shadow` takes whole-pixel offsets; the CPU path does not.
+2. **Hardware decode** (`MOOXEL_HWACCEL=auto`) is wired in but never measured. Compare `--timing` with and without it,
+   also without `--proxy`. Decode wait was 0.5 ms with proxies, so little gain is expected there.
+
+## Still to check on the owner's PC
+CI and a run of the GPU blur on Windows; sound following a device switch; J, K, L; a 4K source with proxies.
+The Phase 2 frame comparisons were never run.
+
+## Start
+Apply the zip's `repo/` as `COPILOT_PROMPT.md` says. Sandbox set-up is under "Set up" further down; also install
+`rust-1.91-clippy rustfmt-1.91`.
+
+---
+
+# Mooxel port: Phase 3 handoff, seventh session (28 December 2026)
+
+Phase 3 is **not finished**; do not start Phase 4. Attach `Mooxel_full_slim_19.zip`. This session's change is not pushed.
+
+## Owner's PC (slim 18 build)
+`GPU: NVIDIA GeForce RTX 3050 6GB Laptop GPU (Vulkan)`, shown 2129, dropped 156, late 2, 9.8 ms a frame at 1600x900
+(decode wait 0.7, upload 3.7, other CPU 3.4, GPU 1.5, show 0.4). No sound was heard.
+
+## Changed (`phase3-sound.patch`)
+- Videos given to `mx-play` were always silent: the project it builds had no timeline rows (`state.c`), and the mix
+  skips a clip without one. It now has them.
+- Each video given is heard (before, only the first layer was unmuted). A file without a sound track is named.
+
+## Checked (Linux, Rust 1.91)
+New test in `mx-play` (failed with a silent mix before the change), `cargo test -p mx-play`, fmt, clippy on `mx-play`.
+Not run: Windows, a real sound device, GitHub CI.
+
+## Left in Phase 3
+1. On the PC: confirm sound and sync, and switch the output device while playing.
+2. Frame time is inside 33 ms. Find why 156 frames were still dropped.
+3. Items 3 and 4 of the sixth session.
+
+---
+
 # Mooxel port: Phase 3 handoff, sixth session (28 December 2026)
 
 Phase 3 is **not finished**; do not start Phase 4. Attach `Mooxel_full_slim_18.zip`. Nothing from the fifth or sixth

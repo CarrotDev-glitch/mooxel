@@ -35,6 +35,8 @@ pub struct Gpu {
     pipelines: pass::Cache,
     /// The last picture worth keeping between frames, under what it was made from.
     kept: std::sync::Mutex<Option<(String, pass::Image)>>,
+    /// Mask coverages of recent frames, oldest first.
+    covers: std::sync::Mutex<Vec<(String, pass::Image)>>,
     /// Nanoseconds spent uploading.
     uploaded: std::sync::atomic::AtomicU64,
     pub adapter: wgpu::AdapterInfo,
@@ -71,6 +73,7 @@ impl Gpu {
                 queue,
                 pipelines: Default::default(),
                 kept: Default::default(),
+                covers: Default::default(),
                 uploaded: Default::default(),
                 adapter: adapter.get_info(),
                 handle: adapter,

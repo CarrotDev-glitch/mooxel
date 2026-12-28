@@ -24,6 +24,42 @@ pub fn straight(c: Rgba) -> Rgba {
     }
 }
 
+fn transposed(data: &[Rgba], width: usize, height: usize) -> Vec<Rgba> {
+    (0..width).flat_map(|x| (0..height).map(move |y| data[y * width + x])).collect()
+}
+
+/// Convolves every row with `weights`, which has an odd length. The rows are shared out among the cores.
+fn blur_rows(data: &mut [Rgba], width: usize, weights: &[f32]) {
+    let radius = weights.len() / 2;
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let band = (data.len() / width).div_ceil(cores).max(1) * width;
+    std::thread::scope(|scope| {
+        for rows in data.chunks_mut(band) {
+            scope.spawn(move || {
+                let mut line = vec![[0.0f32; 4]; width];
+                for row in rows.chunks_mut(width) {
+                    line.copy_from_slice(row);
+                    // A transparent row stays transparent.
+                    if line.iter().all(|c| *c == [0.0; 4]) {
+                        continue;
+                    }
+                    for (i, out) in row.iter_mut().enumerate() {
+                        let from = i.saturating_sub(radius);
+                        let to = (i + radius + 1).min(width);
+                        let mut sum = [0.0f32; 4];
+                        for (v, w) in line[from..to].iter().zip(&weights[from + radius - i..]) {
+                            for c in 0..4 {
+                                sum[c] += w * v[c];
+                            }
+                        }
+                        *out = sum;
+                    }
+                }
+            });
+        }
+    });
+}
+
 /// Source over, premultiplied.
 pub fn over(top: Rgba, below: Rgba) -> Rgba {
     std::array::from_fn(|i| top[i] + below[i] * (1.0 - top[3]))
@@ -134,34 +170,21 @@ impl Buffer {
             }
             let sigma = sigma.min(300.0);
             let radius = (3.0 * sigma).ceil() as isize;
+            if self.data.is_empty() {
+                return;
+            }
             let mut weights: Vec<f32> = (-radius..=radius)
                 .map(|i| (-0.5 * (i * i) as f64 / (sigma * sigma)).exp() as f32)
                 .collect();
             let total: f32 = weights.iter().sum();
             weights.iter_mut().for_each(|w| *w /= total);
-            let (length, lines) = if horizontal {
-                (self.width, self.height)
+            // Rows are blurred where they lie. Columns are turned into rows first, which also reads memory in order.
+            if horizontal {
+                blur_rows(&mut self.data, self.width, &weights);
             } else {
-                (self.height, self.width)
-            };
-            let (step, stride) = if horizontal { (1, self.width) } else { (self.width, 1) };
-            let mut line = vec![[0.0f32; 4]; length];
-            for l in 0..lines {
-                for (i, v) in line.iter_mut().enumerate() {
-                    *v = self.data[l * stride + i * step];
-                }
-                for i in 0..length {
-                    let mut sum = [0.0f32; 4];
-                    let from = (i as isize - radius).max(0);
-                    let to = (i as isize + radius).min(length as isize - 1);
-                    for j in from..=to {
-                        let w = weights[(j - i as isize + radius) as usize];
-                        for c in 0..4 {
-                            sum[c] += w * line[j as usize][c];
-                        }
-                    }
-                    self.data[l * stride + i * step] = sum;
-                }
+                let mut turned = transposed(&self.data, self.width, self.height);
+                blur_rows(&mut turned, self.height, &weights);
+                self.data = transposed(&turned, self.height, self.width);
             }
         }
     }

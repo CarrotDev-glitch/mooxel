@@ -272,20 +272,32 @@ impl Gpu {
         self.run_over(include_str!("layer.wgsl"), canvas, area, &p.source, &p.values)
     }
 
-    /// The CSS filters that only change colour, in order, keeping the picture's size. Blurs are left out: they
-    /// spread beyond the picture, which the caller has to allow for.
-    pub(crate) fn colour_filters(&self, image: &Image, filters: &[Filter]) -> Result<Image, String> {
-        let steps: Vec<f32> = filters
-            .iter()
-            .filter(|f| !matches!(f, Filter::Blur(_)))
-            .flat_map(|f| step(*f))
-            .collect();
-        if steps.is_empty() {
-            return Ok(image.clone());
+    /// CSS filters in order, keeping the picture's size: a blur fades out at its edges, so a caller that wants it to
+    /// spread allows room beforehand.
+    pub(crate) fn filters_within(&self, image: &Image, filters: &[Filter], px: f64) -> Result<Image, String> {
+        let mut current = image.clone();
+        let mut colour: Vec<f32> = Vec::new();
+        let flush = |current: &mut Image, colour: &mut Vec<f32>| -> Result<(), String> {
+            if colour.is_empty() {
+                return Ok(());
+            }
+            let mut p = vec![(colour.len() / 2) as f32];
+            p.append(colour);
+            *current = self.run(include_str!("filter.wgsl"), current.width, current.height, &[current], &[&p])?;
+            Ok(())
+        };
+        for f in filters {
+            if let Filter::Blur(r) = *f {
+                if r * px > 0.05 {
+                    flush(&mut current, &mut colour)?;
+                    current = self.blur_within(&current, r * px)?;
+                }
+            } else {
+                colour.extend(step(*f));
+            }
         }
-        let mut p = vec![(steps.len() / 2) as f32];
-        p.extend(steps);
-        self.run(include_str!("filter.wgsl"), image.width, image.height, &[image], &[&p])
+        flush(&mut current, &mut colour)?;
+        Ok(current)
     }
 
     /// Runs the filters and works out what `layer.wgsl` needs. `None` if the box cannot be seen.
@@ -413,6 +425,34 @@ mod tests {
             let got = gpu.download(&canvas)?;
             let worst = got.rgba.iter().zip(&expected.rgba).map(|(a, b)| a.abs_diff(*b)).max();
             assert!(worst <= Some(2), "at {at:?}: off by {worst:?}");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod filter_tests {
+    use super::*;
+    use crate::buffer::Buffer;
+
+    #[test]
+    fn filters_with_a_blur_match_the_cpu() -> Result<(), String> {
+        let gpu = Gpu::new()?;
+        let (width, height) = (40, 24);
+        let rgba = (0..width * height)
+            .flat_map(|i| [(i % 40 * 6) as u8, (i / 40 * 10) as u8, 90, if i % 40 < 30 { 255 } else { 80 }])
+            .collect();
+        let frame = Frame { width, height, rgba };
+        let filters = [Filter::Brightness(1.2), Filter::Blur(1.5), Filter::Grayscale(0.5)];
+        let got = gpu.download(&gpu.filters_within(&gpu.upload(&frame)?, &filters, 2.0)?)?;
+        let mut cpu = Buffer::from_frame(&frame);
+        filters.iter().for_each(|f| cpu.filter(*f, 2.0));
+        // Compared premultiplied: the colour of a nearly clear pixel does not matter.
+        let seen = |p: &[u8], c: usize| i32::from(p[c]) * if c == 3 { 255 } else { i32::from(p[3]) } / 255;
+        for (a, b) in got.rgba.chunks(4).zip(cpu.to_frame().rgba.chunks(4)) {
+            for c in 0..4 {
+                assert!((seen(a, c) - seen(b, c)).abs() <= 2, "{a:?} != {b:?}");
+            }
         }
         Ok(())
     }

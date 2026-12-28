@@ -708,15 +708,7 @@ fn media(scene: &mut Scene, layer: &Layer, styles: &Styles, region: Region, mask
         filters.push(style::Filter::Sepia(sepia / 100.0));
     }
 
-    if !filters.iter().any(|f| matches!(f, style::Filter::Blur(_))) {
-        boxed = scene.gpu.colour_filters(&boxed, &filters)?;
-    } else {
-        let mut buffer = Buffer::from_frame(&scene.gpu.download(&boxed)?);
-        for f in filters {
-            buffer.filter(f, px);
-        }
-        boxed = scene.gpu.upload(&buffer.to_frame())?;
-    }
+    boxed = scene.gpu.filters_within(&boxed, &filters, px)?;
 
     let mut moved = false;
     for running in time::transitions(data, clip, scene.t) {

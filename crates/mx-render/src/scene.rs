@@ -373,54 +373,61 @@ impl<'a> Scene<'a> {
             return Ok(None);
         };
 
-        let cover = mask::coverage_in(&masks, layout.size, inset, region.size.0, region.size.1);
-        // Layer effects, CSS filters, dips and masks run on the CPU. Without them the picture stays on the GPU.
-        // Colour filters alone, a dip included, run there too.
-        let plain: Option<Vec<style::Filter>> = filters
-            .iter()
-            .map(|f| match f {
-                css::ElementFilter::Plain(f) if !matches!(f, style::Filter::Blur(_)) => Some(*f),
-                _ => None,
-            })
-            .chain(dip.map(|d| Some(style::Filter::Brightness(d.brightness))))
-            .collect();
-        let source = match content {
-            content::Content::Image(image) if effects.is_empty() && cover.is_none() && plain.is_some() => {
-                self.gpu.colour_filters(&image, &plain.unwrap_or_default())?
-            }
-            content => {
-                let mut buffer = match content {
-                    content::Content::Pixels(buffer) => buffer,
-                    content::Content::Image(image) => Buffer::from_frame(&self.gpu.download(&image)?),
-                };
-                let at = layer_fx::Frame {
-                    origin: inset,
-                    size: layout.size,
-                    px,
-                    time: self.t,
-                };
-                let shape = content::outline(self, layer, &styles, layout.css_size);
-                let unknown = layer_fx::apply_stack(&mut buffer, &effects, at, shape, |buffer| {
-                    for f in filters {
-                        match f {
-                            css::ElementFilter::Plain(f) => buffer.filter(f, px),
-                            css::ElementFilter::Shadow(s) => buffer.drop_shadow(s.offset[0] * px, s.offset[1] * px, s.blur * px, s.colour),
-                        }
-                    }
-                });
-                for id in unknown {
-                    self.skip(layer, &format!("layer effect {id}"));
-                }
-                if let Some(d) = dip {
-                    buffer.filter(style::Filter::Brightness(d.brightness), px);
-                }
-                if let Some(cover) = cover {
-                    for (c, m) in buffer.data.iter_mut().zip(cover) {
-                        *c = c.map(|v| v * m.clamp(0.0, 1.0));
+        // Only layer effects need the CPU. Without them the CSS filters, a dip and the masks run on the GPU.
+        let source = if effects.is_empty() {
+            let mut image = match content {
+                content::Content::Pixels(buffer) => self.gpu.upload(&buffer.to_frame())?,
+                content::Content::Image(image) => image,
+            };
+            let mut plain = Vec::new();
+            for f in &filters {
+                match f {
+                    css::ElementFilter::Plain(f) => plain.push(*f),
+                    css::ElementFilter::Shadow(s) => {
+                        image = self.gpu.filters_within(&image, &plain, px)?;
+                        plain.clear();
+                        image = self.gpu.shadow_within(&image, s.offset.map(|v| v * px), s.blur * px, s.colour)?;
                     }
                 }
-                self.gpu.upload(&buffer.to_frame())?
             }
+            plain.extend(dip.map(|d| style::Filter::Brightness(d.brightness)));
+            image = self.gpu.filters_within(&image, &plain, px)?;
+            match self.gpu.mask_cover(&masks, layout.size, inset, region.size)? {
+                Some(cover) => self.gpu.covered(&image, &cover)?,
+                None => image,
+            }
+        } else {
+            let mut buffer = match content {
+                content::Content::Pixels(buffer) => buffer,
+                content::Content::Image(image) => Buffer::from_frame(&self.gpu.download(&image)?),
+            };
+            let at = layer_fx::Frame {
+                origin: inset,
+                size: layout.size,
+                px,
+                time: self.t,
+            };
+            let shape = content::outline(self, layer, &styles, layout.css_size);
+            let unknown = layer_fx::apply_stack(&mut buffer, &effects, at, shape, |buffer| {
+                for f in filters {
+                    match f {
+                        css::ElementFilter::Plain(f) => buffer.filter(f, px),
+                        css::ElementFilter::Shadow(s) => buffer.drop_shadow(s.offset[0] * px, s.offset[1] * px, s.blur * px, s.colour),
+                    }
+                }
+            });
+            for id in unknown {
+                self.skip(layer, &format!("layer effect {id}"));
+            }
+            if let Some(d) = dip {
+                buffer.filter(style::Filter::Brightness(d.brightness), px);
+            }
+            if let Some(cover) = mask::coverage_in(&masks, layout.size, inset, region.size.0, region.size.1) {
+                for (c, m) in buffer.data.iter_mut().zip(cover) {
+                    *c = c.map(|v| v * m.clamp(0.0, 1.0));
+                }
+            }
+            self.gpu.upload(&buffer.to_frame())?
         };
 
         let element = style::Style {
@@ -443,11 +450,8 @@ impl<'a> Scene<'a> {
         }
         let mut drawn = self.gpu.place_image(&source, &element, px, place, self.size)?;
         if let Some(cover) = cover {
-            let mut frame = self.gpu.download(&drawn)?;
-            for (rgba, m) in frame.rgba.chunks_mut(4).zip(cover) {
-                rgba[3] = (f32::from(rgba[3]) * m.clamp(0.0, 1.0)).round() as u8;
-            }
-            drawn = self.gpu.upload(&frame)?;
+            let cover = self.gpu.upload_cover(&cover, self.size)?;
+            drawn = self.gpu.covered(&drawn, &cover)?;
         }
         Ok(Some(drawn))
     }
