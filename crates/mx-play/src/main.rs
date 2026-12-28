@@ -2,7 +2,7 @@
 //!
 //!     cargo run --release -p mx-play -- project.json|video.mp4... [--fps 30] [--layers 1] [--proxy 540] [--auto] [--timing]
 //!
-//! Several videos are shown as layers, taken in turn if `--layers` is higher than their number.
+//! Several videos are shown as layers, taken in turn if `--layers` is higher than their number, and heard together.
 //! `--proxy` plays video taller than that from small copies, which are kept for next time. Missing copies are made
 //! while playing, or before it with `--auto`, so that what is measured is one thing.
 //! `--timing` also says where the time goes. It waits for the GPU after every frame, which slows playing somewhat.
@@ -319,7 +319,11 @@ fn load(tools: &Tools, paths: &[PathBuf], layers: usize) -> Result<Project, Stri
     let mut duration = 0.0_f64;
     let mut assets = Vec::new();
     for (i, path) in paths.iter().enumerate() {
-        let length = probe(tools, path)?.duration;
+        let info = probe(tools, path)?;
+        let length = info.duration;
+        if !info.has_audio {
+            eprintln!("{}: no sound track", path.display());
+        }
         if length <= 0.0 {
             return Err(format!("{}: the file has no known length", path.display()));
         }
@@ -338,14 +342,20 @@ fn load(tools: &Tools, paths: &[PathBuf], layers: usize) -> Result<Project, Stri
                 let [w, h] = board.map(|v| if layers > 1 { v / 2.0 } else { v });
                 let step = i as f64 / layers as f64;
                 let css = format!("left:{}px;top:{}px;width:{w}px;height:{h}px", step * w, step * h);
-                let muted = if i == 0 { "0" } else { "1" };
+                // Each video is heard once, however many layers show it.
+                let muted = if i < paths.len() { "0" } else { "1" };
                 let media = json!({"kind": "video", "data": {"assetId": format!("s{}", i % paths.len()), "vMuted": muted}});
                 json!({"id": format!("v{i}"), "type": "image", "css": css, "media": media})
             })
             .collect();
+        // Only clips on the timeline are heard. Each one spans all of it: a row is as wide as the whole.
+        let rows: Vec<_> = std::iter::once("row-bg".to_string())
+            .chain((0..layers).map(|i| format!("row-v{i}")))
+            .map(|id| json!({"id": id, "left": "0px", "width": "1000px"}))
+            .collect();
         let doc = json!({"schema": "mooxel.project", "version": 1, "assets": assets,
             "doc": {"v": 1, "duration": duration, "ratio": "16:9 — 1920×1080",
-                "bg": {"mode": "solid", "color": "#000000"}, "p1": {}, "layers": list, "state": {}}});
+                "bg": {"mode": "solid", "color": "#000000"}, "p1": {}, "layers": list, "state": {"c": rows}}});
         mx_import::import(&doc.to_string()).map_err(|e| e.to_string())
     };
     // The canvas is measured in the editor's CSS pixels, which only the project can say.
@@ -449,4 +459,49 @@ fn main() -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Skipped where FFmpeg is missing, unless `MOOXEL_REQUIRE_FFMPEG` is set.
+    #[test]
+    fn videos_given_on_the_command_line_are_heard() {
+        let tools = match Tools::find() {
+            Ok(tools) => tools,
+            Err(e) => {
+                assert!(std::env::var_os("MOOXEL_REQUIRE_FFMPEG").is_none(), "{e}");
+                return eprintln!("SKIPPED: {e}");
+            }
+        };
+        let folder = std::env::temp_dir().join(format!("mx-play-test-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let make = |name: &str, sound: bool| {
+            let path = folder.join(name);
+            let mut command = std::process::Command::new(&tools.ffmpeg);
+            command.args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=64x36:r=25:d=1"]);
+            if sound {
+                command.args(["-f", "lavfi", "-i", "sine=frequency=440:duration=1"]);
+            }
+            assert!(command.arg(&path).status().unwrap().success(), "ffmpeg could not make {name}");
+            path
+        };
+        let (with, without) = (make("with.mp4", true), make("without.mp4", false));
+        let loudest = |paths: &[PathBuf], layers: usize| {
+            let project = load(&tools, paths, layers).unwrap();
+            let media = Media::new(&tools, &project).unwrap();
+            let mix = mixdown(&project, &media, 0.0, 1.0, false).unwrap().audio;
+            mix.left.iter().fold(0.0_f32, |peak, v| peak.max(v.abs()))
+        };
+        let one = loudest(std::slice::from_ref(&with), 1);
+        assert!(one > 0.05, "one video: {one}");
+        // Copies of one video are not added on top of each other.
+        let copies = loudest(std::slice::from_ref(&with), 8);
+        assert!((copies - one).abs() < 1e-3, "eight copies: {copies} != {one}");
+        // A first video without sound does not silence the second.
+        let second = loudest(&[without, with], 8);
+        assert!(second > 0.05, "second video: {second}");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }
