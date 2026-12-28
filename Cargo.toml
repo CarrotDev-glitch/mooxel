@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/mx-model", "crates/mx-import", "crates/mx-ffi", "crates/mx-render", "crates/mx-color", "crates/mx-media", "crates/mx-audio", "crates/mx-output", "crates/mx-play"]
+members = ["crates/mx-model", "crates/mx-import", "crates/mx-ffi", "crates/mx-render", "crates/mx-color", "crates/mx-media", "crates/mx-audio", "crates/mx-output", "crates/mx-play", "crates/mx-engine"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"

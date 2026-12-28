@@ -12,13 +12,12 @@
 
 use mx_audio::clock::{State, Transport};
 use mx_audio::mix::mixdown;
-use mx_media::{probe, Media, Tools};
+use mx_media::{Media, Tools};
 use mx_model::Project;
-use mx_play::{fit, Clock, Pacer};
+use mx_play::{fit, load, Clock, Pacer};
 use mx_render::scene::{artboard, Options};
 use mx_render::{Gpu, Picture, Screen};
-use serde_json::json;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
@@ -290,82 +289,6 @@ impl ApplicationHandler for App {
         // Look again soon: often enough for any frame rate, without keeping a core busy.
         events.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(2)));
     }
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut s = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for c in bytes.chunks(3) {
-        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
-        for i in 0..4 {
-            s.push(if i <= c.len() {
-                T[(n >> (18 - 6 * i) & 63) as usize] as char
-            } else {
-                '='
-            });
-        }
-    }
-    s
-}
-
-/// A project file, or one made to show videos in `layers` layers.
-fn load(tools: &Tools, paths: &[PathBuf], layers: usize) -> Result<Project, String> {
-    let first = paths.first().ok_or("give a project (.json) or video files")?;
-    let named = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
-    let is_project = |path: &Path| path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
-    if paths.iter().any(|p| is_project(p)) {
-        if paths.len() > 1 {
-            return Err("give one project, or videos only".into());
-        }
-        let text = std::fs::read_to_string(first).map_err(|e| named(first, e))?;
-        return mx_import::import(&text).map_err(|e| e.to_string());
-    }
-    let layers = layers.max(paths.len());
-    let mut duration = 0.0_f64;
-    let mut assets = Vec::new();
-    for (i, path) in paths.iter().enumerate() {
-        let info = probe(tools, path)?;
-        let length = info.duration;
-        if !info.has_audio {
-            eprintln!("{}: no sound track", path.display());
-        }
-        if length <= 0.0 {
-            return Err(format!("{}: the file has no known length", path.display()));
-        }
-        // Shorter videos loop until the longest ends.
-        duration = duration.max(length);
-        let url = format!(
-            "data:video/mp4;base64,{}",
-            base64(&std::fs::read(path).map_err(|e| named(path, e))?)
-        );
-        assets.push(json!({"id": format!("s{i}"), "name": "video", "kind": "video", "data": url}));
-    }
-    let document = |board: [f64; 2], assets: &[serde_json::Value]| {
-        let list: Vec<_> = (0..layers)
-            .map(|i| {
-                // One layer fills the canvas. Several are half size, each stepped right and down.
-                let [w, h] = board.map(|v| if layers > 1 { v / 2.0 } else { v });
-                let step = i as f64 / layers as f64;
-                let css = format!("left:{}px;top:{}px;width:{w}px;height:{h}px", step * w, step * h);
-                // Each video is heard once, however many layers show it.
-                let muted = if i < paths.len() { "0" } else { "1" };
-                let media = json!({"kind": "video", "data": {"assetId": format!("s{}", i % paths.len()), "vMuted": muted}});
-                json!({"id": format!("v{i}"), "type": "image", "css": css, "media": media})
-            })
-            .collect();
-        // Only clips on the timeline are heard. Each one spans all of it: a row is as wide as the whole.
-        let rows: Vec<_> = std::iter::once("row-bg".to_string())
-            .chain((0..layers).map(|i| format!("row-v{i}")))
-            .map(|id| json!({"id": id, "left": "0px", "width": "1000px"}))
-            .collect();
-        let doc = json!({"schema": "mooxel.project", "version": 1, "assets": assets,
-            "doc": {"v": 1, "duration": duration, "ratio": "16:9 — 1920×1080",
-                "bg": {"mode": "solid", "color": "#000000"}, "p1": {}, "layers": list, "state": {"c": rows}}});
-        mx_import::import(&doc.to_string()).map_err(|e| e.to_string())
-    };
-    // The canvas is measured in the editor's CSS pixels, which only the project can say.
-    let board = artboard(&document([1.0, 1.0], &[])?);
-    document(board, &assets)
 }
 
 fn main() -> Result<(), String> {

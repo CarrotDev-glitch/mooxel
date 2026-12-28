@@ -1,8 +1,14 @@
 //! Milliseconds a frame for one layer with each kind of effect, at 1600x900.
 //! `cargo run --release -p mx-render --example effects_time`
+//! CSS lengths are on the project's 560x315 board, so one is 2.86 output pixels.
 
 use mx_model::LayerId;
-use mx_render::{media::MediaSource, scene::Options, Frame, Gpu};
+use mx_render::{
+    media::MediaSource,
+    rects::{Rect, Style},
+    scene::Options,
+    Frame, Gpu,
+};
 use serde_json::{json, Value};
 use std::time::Instant;
 
@@ -23,20 +29,26 @@ fn main() {
     println!("{} {:?}", gpu.adapter.name, gpu.adapter.backend);
     let mask = |feather: u32| json!({"mfMasks": format!(r#"[{{"u":"m","mode":"add","f":{feather},"pts":[[0.1,0.1],[0.9,0.1],[0.9,0.9],[0.1,0.9]]}}]"#)});
     let video = |data: Value, style: &str| {
-        json!({"id": "a", "type": "image", "css": format!("left: 160px; top: 90px; width: 1600px; height: 900px; {style}"),
+        json!({"id": "a", "type": "image", "css": format!("left: 40px; top: 22px; width: 480px; height: 270px; {style}"),
             "data": data, "media": {"kind": "video", "w": 960, "h": 540, "data": {}}})
     };
-    let shape = |style: &str| json!({"id": "a", "type": "rectangle", "css": format!("left: 360px; top: 190px; width: 1200px; height: 700px; background: rgb(200, 40, 40); {style}"), "data": {}});
-    let shadow = "filter: drop-shadow(10px 12px 24px rgba(0, 0, 0, 0.6));";
+    let boxed = |place: &str, style: &str| json!({"id": "a", "type": "rectangle", "css": format!("{place}; background: rgb(200, 40, 40); {style}"), "data": {}});
+    let shape = |style: &str| boxed("left: 105px; top: 55px; width: 350px; height: 205px", style);
+    let shadow = "filter: drop-shadow(3px 3.5px 7px rgba(0, 0, 0, 0.6));";
     let cases = [
         ("video", video(json!({}), "")),
         ("video, drop shadow", video(json!({}), shadow)),
         ("video, mask", video(mask(0), "")),
-        ("video, feathered mask", video(mask(60), "")),
+        ("video, feathered mask", video(mask(18), "")),
         ("shape", shape("")),
-        ("shape, box shadow", shape("box-shadow: 0px 12px 40px rgba(0, 0, 0, 0.6);")),
+        ("shape, box shadow", shape("box-shadow: 0px 3.5px 12px rgba(0, 0, 0, 0.6);")),
         ("shape, drop shadow", shape(shadow)),
-        ("shape, blur", shape("filter: blur(12px);")),
+        ("shape, blur", shape("filter: blur(3.5px);")),
+        // Far larger than the canvas: the "shape" case of earlier runs, to compare with their times.
+        (
+            "shape, oversized",
+            boxed("left: 360px; top: 190px; width: 1200px; height: 700px", ""),
+        ),
     ];
     let only = std::env::args().nth(1);
     for (name, layer) in cases {
@@ -60,5 +72,20 @@ fn main() {
             draw(f64::from(i) / 60.0);
         }
         println!("{name:24} {:8.1} ms", start.elapsed().as_secs_f64() * 1000.0 / f64::from(frames));
+    }
+    // The shape shader by itself at the oversized case's size, with the pixels read back.
+    if only.is_none() {
+        let rect = Rect {
+            center: [1716.0, 1002.0],
+            half: [1714.0, 1000.0],
+            radians: 0.0,
+            color: [0.8, 0.16, 0.16, 1.0],
+            style: Style::default(),
+        };
+        let draw = || gpu.rects(3434, 2005, &[rect]).unwrap();
+        draw();
+        let start = Instant::now();
+        draw();
+        println!("{:24} {:8.1} ms", "shape shader alone", start.elapsed().as_secs_f64() * 1000.0);
     }
 }

@@ -1,3 +1,66 @@
+# Mooxel port: Phase 4 handoff, first session (28 December 2026)
+
+Phase 4 has started by the owner's choice. **Phase 3 is not signed off.** Attach `Mooxel_full_slim_26.zip`. Not pushed.
+
+## Changed (`phase4-shell.patch`)
+- Shape shader: reads a storage buffer field by field (was a uniform array, a whole layer copied per pixel) and skips
+  the shadow under fully covered pixels. That this is why shapes are slow on NVIDIA is **a guess, not confirmed**.
+- `effects_time` drew boxes about 2.9 times the canvas width (the board is 560x315 CSS px). Sizes fixed;
+  "shape, oversized" is the old "shape" case. "shape shader alone" times the shader with a readback.
+- New crate `mx-engine` (cdylib): playback on its own thread; open, play, pause, seek, newest frame as BGRA.
+  `load` moved from `mx-play`'s program to its library.
+- New `ui/Mooxel` (WinUI 3, .NET 10, Windows App SDK 2.7.2) and `ui/EngineCheck` (the same C# calls, no window).
+- CI builds the engine, runs `EngineCheck`, builds the app on Windows and uploads it.
+
+## Checked (Linux, software GPU)
+Shader: byte-identical output over 9 rect cases and all of them stacked. Oversized shape 339 to 210 ms; a shape that
+fits the canvas 37 ms. 125 existing tests passed after the shader change; after adding the engine, `mx-engine` and
+`mx-play` tests, clippy, fmt. `EngineCheck` passed.
+**Not run: the WinUI app (never compiled), Windows, a real GPU, FXC on `rects.wgsl`, the new CI.**
+
+## Next
+1. Read Windows CI; fix what the app build reports.
+2. On the PC: `cargo run --release -p mx-render --example effects_time` (whole output), then
+   `cargo build --release -p mx-engine` and `dotnet run --project ui/Mooxel -p:Platform=x64`.
+3. If shapes are still slow, time the GPU passes on the PC before changing more.
+4. Then the timeline.
+
+Limits of the first window: frames are read back and copied into a bitmap (not yet drawn straight to the window);
+a video opened directly is read whole into memory, as in `mx-play`; 30 fps fixed.
+
+---
+
+# Mooxel port: handoff for the next session (28 December 2026)
+
+**Next: Phase 4 (UI shell), by the owner's choice. Phase 3 is not signed off.** Attach `Mooxel_full_slim_25.zip`.
+Latest tested commit: bef9534 on `phase3-media` (PR #4, open, not merged). Only this file changed since.
+
+## Open from Phase 3
+1. **Shapes are still 960 to 1205 ms a frame on the RTX 3050** (video 4.7 ms). Fix first: any shape will stall the UI.
+   bef9534 has the cached pipeline and GPU path (`rects.rs`, `content.rs` checked on GitHub), so the tenth session's
+   explanation was wrong or incomplete. Cause unknown. On the software GPU a plain shape went 334 to 169 ms.
+   Not checked: time spent in the `rects.wgsl` pass itself on NVIDIA.
+2. `effects_time` crashed once with STATUS_ACCESS_VIOLATION after "video, mask" in the unfiltered run. Not
+   reproduced: each shape case once, video once, feathered mask 5 times. Cause unknown.
+3. Feathered video mask varied from 14 to 53 ms over 5 runs.
+4. Full-size playback misses the budget (37 to 40 ms) on `1227.mp4`, which is H.264 1440x2560 at 120 fps. With
+   proxy: 0 dropped. Hardware decode did not help.
+5. "sound device lost" appeared 5 times in one run, none in the next. Cause unknown.
+6. J/L: owner heard no audio while pressing them. Reverse and fast play are silent by design; L once from pause
+   should have sound. Not confirmed.
+7. Not tested: an HTML-editor project (timing and looks), switching sound device.
+8. Phase 2 frame comparisons against the HTML editor have never been run.
+
+Passed: CI on Windows and Ubuntu, 125 tests, proxy playback of 8 layers (23 dropped of about 4800), sound and sync.
+
+## Phase 4 start
+- Plan: C# + WinUI 3 in `ui/`, talking to the Rust engine (see `kit/Mooxel_Native_Port_Plan.md`).
+- Owner needs the "WinUI application development" workload in Visual Studio Installer (was not ticked).
+- The assistant's Linux sandbox cannot build or run WinUI: check through Windows CI and the owner's PC.
+- First step: a window that opens a project, shows the preview, plays and pauses. Then the timeline.
+
+---
+
 # Mooxel port: Phase 3 handoff, tenth session (28 December 2026)
 
 Phase 3 is **not signed off**. Attach `Mooxel_full_slim_24.zip`. Not pushed. PR #4 has the ninth session (b9190fa).

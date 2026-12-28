@@ -1,0 +1,276 @@
+//! Playback for the UI shell. A thread of its own owns the GPU, the decoders and the sound device, so no call here
+//! waits for any of them. The UI sends commands and picks up the newest frame.
+//!
+//! The C functions may be called from any thread, except that `mx_engine_free` must be the last call.
+
+mod worker;
+
+use std::ffi::{c_char, CStr};
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+
+pub(crate) enum Command {
+    Open(PathBuf),
+    PlayPause,
+    Seek(f64),
+    Area(u32, u32),
+    Quit,
+}
+
+/// What the UI reads. Matches `Status` in `ui/Mooxel/Engine.cs`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Status {
+    pub time: f64,
+    pub duration: f64,
+    /// Goes up with every new frame.
+    pub frame: u64,
+    /// Goes up with every new message.
+    pub message: u64,
+    pub width: u32,
+    pub height: u32,
+    pub playing: u32,
+    /// A file is being opened.
+    pub busy: u32,
+}
+
+#[derive(Default)]
+pub(crate) struct Shared {
+    pub status: Status,
+    /// The newest frame as premultiplied BGRA, which is what a WinUI bitmap holds.
+    pub pixels: Vec<u8>,
+    pub message: String,
+}
+
+impl Shared {
+    pub fn say(&mut self, message: impl Into<String>) {
+        self.message = message.into();
+        self.status.message += 1;
+    }
+}
+
+pub(crate) fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+    // What is shared stays usable if the other thread panicked.
+    shared.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub struct Engine {
+    commands: Sender<Command>,
+    shared: Arc<Mutex<Shared>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Engine {
+    fn new() -> Self {
+        let (commands, inbox) = channel();
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let theirs = shared.clone();
+        let thread = std::thread::spawn(move || {
+            let after = theirs.clone();
+            if std::panic::catch_unwind(move || worker::run(&inbox, &theirs)).is_err() {
+                let mut shared = lock(&after);
+                (shared.status.busy, shared.status.playing) = (0, 0);
+                shared.say("The engine stopped after an internal error. Restart the app.");
+            }
+        });
+        Self {
+            commands,
+            shared,
+            thread: Some(thread),
+        }
+    }
+
+    fn send(&self, command: Command) {
+        // It fails only once the thread has stopped, which it has already said.
+        let _ = self.commands.send(command);
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.send(Command::Quit);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn mx_engine_new() -> *mut Engine {
+    Box::into_raw(Box::new(Engine::new()))
+}
+
+/// # Safety
+/// `engine` must come from `mx_engine_new` and not be used again.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_free(engine: *mut Engine) {
+    if !engine.is_null() {
+        drop(Box::from_raw(engine));
+    }
+}
+
+/// Opens a project (`.json`) or a video. The answer comes through the status and the message.
+///
+/// # Safety
+/// `engine` must come from `mx_engine_new`; `path` must be a NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_open(engine: *const Engine, path: *const c_char) {
+    let (Some(engine), false) = (engine.as_ref(), path.is_null()) else {
+        return;
+    };
+    match CStr::from_ptr(path).to_str() {
+        Ok(path) => {
+            lock(&engine.shared).status.busy = 1;
+            engine.send(Command::Open(path.into()));
+        }
+        Err(_) => lock(&engine.shared).say("The file name is not valid text."),
+    }
+}
+
+/// # Safety
+/// `engine` must come from `mx_engine_new`.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_play_pause(engine: *const Engine) {
+    if let Some(engine) = engine.as_ref() {
+        engine.send(Command::PlayPause);
+    }
+}
+
+/// # Safety
+/// `engine` must come from `mx_engine_new`.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_seek(engine: *const Engine, time: f64) {
+    if let Some(engine) = engine.as_ref() {
+        if time.is_finite() {
+            engine.send(Command::Seek(time));
+        }
+    }
+}
+
+/// The room the preview has, in screen pixels. Frames are drawn to fit it.
+///
+/// # Safety
+/// `engine` must come from `mx_engine_new`.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_area(engine: *const Engine, width: u32, height: u32) {
+    if let Some(engine) = engine.as_ref() {
+        engine.send(Command::Area(width, height));
+    }
+}
+
+/// # Safety
+/// `engine` must come from `mx_engine_new`; `status` must point to a `Status`.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_status(engine: *const Engine, status: *mut Status) {
+    if let (Some(engine), false) = (engine.as_ref(), status.is_null()) {
+        status.write(lock(&engine.shared).status);
+    }
+}
+
+/// Copies the newest frame into `pixels` if it is `width` x `height` x 4 bytes long, as `length` says. Returns 1
+/// if it did, else 0: read the status again for the size.
+///
+/// # Safety
+/// `engine` must come from `mx_engine_new`; `pixels` must have room for `length` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_frame(engine: *const Engine, pixels: *mut u8, length: usize) -> i32 {
+    let (Some(engine), false) = (engine.as_ref(), pixels.is_null()) else {
+        return 0;
+    };
+    let shared = lock(&engine.shared);
+    if shared.pixels.is_empty() || shared.pixels.len() != length {
+        return 0;
+    }
+    std::ptr::copy_nonoverlapping(shared.pixels.as_ptr(), pixels, length);
+    1
+}
+
+/// Copies the newest message, cut to fit, as UTF-8 without a closing NUL. Returns the number of bytes.
+///
+/// # Safety
+/// `engine` must come from `mx_engine_new`; `text` must have room for `length` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_message(engine: *const Engine, text: *mut u8, length: usize) -> usize {
+    let (Some(engine), false) = (engine.as_ref(), text.is_null()) else {
+        return 0;
+    };
+    let shared = lock(&engine.shared);
+    let mut end = shared.message.len().min(length);
+    while !shared.message.is_char_boundary(end) {
+        end -= 1;
+    }
+    std::ptr::copy_nonoverlapping(shared.message.as_ptr(), text, end);
+    end
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CString;
+    use std::time::{Duration, Instant};
+
+    fn wait(engine: *const Engine, what: &str, done: impl Fn(Status) -> bool) -> Status {
+        let start = Instant::now();
+        loop {
+            let mut status = Status::default();
+            unsafe { mx_engine_status(engine, &mut status) };
+            if done(status) {
+                return status;
+            }
+            let mut text = [0; 500];
+            let n = unsafe { mx_engine_message(engine, text.as_mut_ptr(), text.len()) };
+            assert!(
+                start.elapsed() < Duration::from_secs(60),
+                "{what}: {status:?} {}",
+                String::from_utf8_lossy(&text[..n])
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Skipped where FFmpeg is missing, unless `MOOXEL_REQUIRE_FFMPEG` is set.
+    #[test]
+    fn opens_a_project_draws_plays_and_pauses() {
+        if let Err(e) = mx_media::Tools::find() {
+            assert!(std::env::var_os("MOOXEL_REQUIRE_FFMPEG").is_none(), "{e}");
+            return eprintln!("SKIPPED: {e}");
+        }
+        let path = std::env::temp_dir().join(format!("mx-engine-{}.json", std::process::id()));
+        // A red canvas, so that the byte order shows.
+        std::fs::write(
+            &path,
+            r##"{"schema":"mooxel.project","version":1,"assets":[],"doc":{"v":1,"layers":[],"duration":30,
+            "ratio":"16:9","bg":{"mode":"solid","color":"#FF0000"},"state":{},"p1":{}}}"##,
+        )
+        .unwrap();
+        let engine = mx_engine_new();
+        let name = CString::new(path.to_str().unwrap()).unwrap();
+        unsafe {
+            mx_engine_area(engine, 320, 320);
+            mx_engine_open(engine, name.as_ptr());
+        }
+        let first = wait(engine, "first frame", |s| s.frame > 0 && s.busy == 0);
+        assert_eq!((first.width, first.height, first.duration), (320, 180, 30.0));
+        let mut pixels = vec![0; 320 * 180 * 4];
+        assert_eq!(unsafe { mx_engine_frame(engine, pixels.as_mut_ptr(), pixels.len()) }, 1);
+        assert_eq!(pixels[..4], [0, 0, 255, 255]);
+        assert_eq!(unsafe { mx_engine_frame(engine, pixels.as_mut_ptr(), 4) }, 0);
+
+        unsafe { mx_engine_play_pause(engine) };
+        wait(engine, "playing", |s| s.playing == 1 && s.time > 0.2);
+        unsafe { mx_engine_play_pause(engine) };
+        wait(engine, "paused", |s| s.playing == 0);
+        unsafe { mx_engine_seek(engine, 10.0) };
+        wait(engine, "seek", |s| (s.time - 10.0).abs() < 0.04);
+
+        // A file that cannot be opened says so and leaves the project in place.
+        let missing = CString::new("no such file.json").unwrap();
+        unsafe { mx_engine_open(engine, missing.as_ptr()) };
+        let after = wait(engine, "failure", |s| s.busy == 0 && s.message > first.message);
+        assert_eq!(after.duration, 30.0);
+        unsafe { mx_engine_free(engine) };
+        std::fs::remove_file(path).unwrap();
+    }
+}

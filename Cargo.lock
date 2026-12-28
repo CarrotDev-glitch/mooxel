@@ -1062,6 +1062,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mx-engine"
+version = "0.1.0"
+dependencies = [
+ "mx-audio",
+ "mx-media",
+ "mx-model",
+ "mx-play",
+ "mx-render",
+]
+
+[[package]]
 name = "mx-ffi"
 version = "0.1.0"
 dependencies = [

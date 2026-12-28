@@ -1,0 +1,37 @@
+using System.Diagnostics;
+using Mooxel;
+
+var path = Path.Combine(Path.GetTempPath(), $"mx-check-{Environment.ProcessId}-é.json");
+File.WriteAllText(path, """
+    {"schema":"mooxel.project","version":1,"assets":[],"doc":{"v":1,"layers":[],"duration":30,
+    "ratio":"16:9","bg":{"mode":"solid","color":"#FF0000"},"state":{},"p1":{}}}
+    """);
+
+using var engine = new Engine();
+
+Status Until(string what, Func<Status, bool> done)
+{
+    var clock = Stopwatch.StartNew();
+    while (true)
+    {
+        var status = engine.Status();
+        if (done(status)) return status;
+        if (clock.Elapsed.TotalSeconds > 60) throw new Exception($"{what}: {engine.Message()}");
+        Thread.Sleep(5);
+    }
+}
+
+engine.SetArea(320, 320);
+engine.Open(path);
+var first = Until("first frame", s => s.Frame > 0 && s.Busy == 0);
+var pixels = new byte[first.Width * first.Height * 4];
+if (first is not { Width: 320, Height: 180, Duration: 30 } || !engine.CopyFrame(pixels) || pixels[2] != 255 || pixels[0] != 0)
+    throw new Exception($"wrong frame: {first.Width}x{first.Height}, {first.Duration} s");
+engine.PlayPause();
+Until("playing", s => s.Playing == 1 && s.Time > 0.2);
+engine.PlayPause();
+Until("paused", s => s.Playing == 0);
+engine.Seek(10);
+Until("seek", s => Math.Abs(s.Time - 10) < 0.04);
+File.Delete(path);
+Console.WriteLine("engine calls work from C#");

@@ -64,15 +64,10 @@ impl Gpu {
             data.extend(y.more_stops);
             data.extend([0.0; 3]);
         }
-        data.resize(4 + MAX * 72, 0.0);
+        // A storage array may not be empty.
+        data.resize(4 + rects.len().max(1) * 72, 0.0);
         let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
-        let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: bytes.len() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        self.queue.write_buffer(&uniform, 0, &bytes);
+        let layers = self.buffer(&bytes, wgpu::BufferUsages::STORAGE);
 
         // Compiling this shader takes about a second on some drivers, so the pipeline is built once.
         let pipeline = self.pipeline(include_str!("rects.wgsl"), false)?;
@@ -81,7 +76,7 @@ impl Gpu {
             layout: &pipeline.get_bind_group_layout(0),
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: uniform.as_entire_binding(),
+                resource: layers.as_entire_binding(),
             }],
         });
         let target = self.image(width, height)?;
