@@ -1,3 +1,28 @@
+# Mooxel port: Phase 3 handoff, tenth session (28 December 2026)
+
+Phase 3 is **not signed off**. Attach `Mooxel_full_slim_24.zip`. Not pushed. PR #4 has the ninth session (b9190fa).
+
+## Owner's PC (slim 23, RTX 3050)
+CI passed on Windows and Ubuntu. Proxy playback passed (8 layers, 2 to 4 dropped; 4K none). Sound in sync, J K L and
+arrows work. Failed: shapes 1186 to 1680 ms a frame; Video 1 without proxy 37 to 40 ms; "sound device lost" 5 times.
+
+## Changed (`phase3-shapes.patch`)
+- The box shape pipeline was built on every call (the likely cause of the shape times). Now built once.
+- A box shape with nothing for the CPU to add stays on the GPU.
+- `mx-play` says what happened after reopening the sound device.
+
+## Checked (Linux, software GPU)
+`cargo test --all` (125), fmt, clippy. ms a frame: shape 334 to 169, box shadow 997 to 783, drop shadow 1055 to
+809, blur 663 to 455. Not run: Windows, real GPU.
+
+## Open
+1. Re-time shapes on the owner's PC.
+2. Sound device error: not reproduced, cause unknown.
+3. Full-size playback: decode wait 15, upload 10, GPU 9 ms. Get Video 1's size (ffprobe). Proxies avoid it.
+4. No HTML-editor project has been timed or compared. Device switching untested (one device).
+
+---
+
 # Mooxel port: Phase 3 handoff, ninth session (28 December 2026)
 
 Phase 3 code is done; its exit (smooth multi-layer playback, measured fps) still needs the owner's PC.

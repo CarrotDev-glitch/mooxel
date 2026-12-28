@@ -283,7 +283,7 @@ pub(super) fn draw(
             }
         };
     }
-    Ok(draw_box(scene, layer, styles, region, shadows)?.map(Content::Pixels))
+    draw_box(scene, layer, styles, region, shadows)
 }
 
 fn paint_of(fill: &str, region: Region) -> Result<Box<dyn Fn(usize, usize) -> css::Rgba>, String> {
@@ -340,7 +340,7 @@ fn draw_box(
     styles: &Styles,
     region: Region,
     mut shadows: Vec<css::BoxShadow>,
-) -> Result<Option<Buffer>, String> {
+) -> Result<Option<Content>, String> {
     let px = scene.px;
     let background = background(layer, styles);
     let mut paint = Paint::default();
@@ -408,7 +408,14 @@ fn draw_box(
         color: colour,
         style: paint,
     };
-    let drawn = scene.gpu.rects(region.size.0, region.size.1, &[rect])?;
+    let drawn = scene.gpu.rects_image(region.size.0, region.size.1, &[rect])?;
+    // With nothing left for the CPU to add, the shape stays on the GPU.
+    if shadows.is_empty() && drawn_border.is_none() {
+        let (w, h) = region.size;
+        let straight = scene.gpu.run(include_str!("../unpremultiply.wgsl"), w, h, &[&drawn], &[&[1.0]])?;
+        return Ok(Some(Content::Image(straight)));
+    }
+    let drawn = scene.gpu.download(&drawn)?;
     // The shader's output is already premultiplied.
     let mut out = Buffer {
         width: region.size.0 as usize,
@@ -438,7 +445,7 @@ fn draw_box(
             *c = over(premultiply(top), *c);
         }
     }
-    Ok(Some(out))
+    Ok(Some(Content::Pixels(out)))
 }
 
 /// `object-fit` and `object-position`: scale from picture to box and the picture's top left corner.

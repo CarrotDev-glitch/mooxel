@@ -83,7 +83,12 @@ impl App {
         }
         if lost {
             // Carry on as before, on whatever device there is now.
-            self.clock = Clock::open(self.clock.transport(), self.mix.clone()).0;
+            let (clock, silent) = Clock::open(self.clock.transport(), self.mix.clone());
+            self.clock = clock;
+            match silent {
+                Some(why) => eprintln!("no sound: {why}"),
+                None => eprintln!("sound device opened again: {}", self.clock.device().unwrap_or("unnamed")),
+            }
         }
         self.watch_proxies();
         let playing = self.clock.state() == State::Playing;

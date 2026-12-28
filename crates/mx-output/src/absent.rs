@@ -8,6 +8,10 @@ use std::sync::Arc;
 pub struct Player(Infallible);
 
 impl Player {
+    pub fn name(&self) -> Option<&str> {
+        match self.0 {}
+    }
+
     pub fn open(_: Transport, _: Arc<Stereo>) -> Result<Self, String> {
         Err("sound output is only supported on Windows".into())
     }

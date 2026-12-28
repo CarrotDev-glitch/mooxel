@@ -91,6 +91,10 @@ impl Player {
         default_name().is_some_and(|now| Some(now) != self.name)
     }
 
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     /// Whether there is a default device to open.
     pub fn available() -> bool {
         default_name().is_some()

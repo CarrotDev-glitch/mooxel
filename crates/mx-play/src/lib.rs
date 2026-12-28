@@ -88,6 +88,14 @@ impl Clock {
         }
     }
 
+    /// The name of the sound device played on.
+    pub fn device(&self) -> Option<&str> {
+        match self {
+            Self::Device(player) => player.name(),
+            Self::Silent { .. } => None,
+        }
+    }
+
     /// Why the sound device stopped, if it did.
     pub fn error(&self) -> Option<String> {
         match self {

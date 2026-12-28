@@ -31,7 +31,7 @@ impl Gpu {
         self.device.limits().max_texture_dimension_2d
     }
 
-    fn image(&self, width: u32, height: u32) -> Result<Image, String> {
+    pub(crate) fn image(&self, width: u32, height: u32) -> Result<Image, String> {
         self.check_size(width, height)?;
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
@@ -148,7 +148,7 @@ impl Gpu {
         Ok(image)
     }
 
-    fn pipeline(&self, shader: &'static str, over: bool) -> Result<wgpu::RenderPipeline, String> {
+    pub(crate) fn pipeline(&self, shader: &'static str, over: bool) -> Result<wgpu::RenderPipeline, String> {
         let mut cache = self.pipelines.lock().map_err(|e| e.to_string())?;
         Ok(cache
             .entry((shader, over))
