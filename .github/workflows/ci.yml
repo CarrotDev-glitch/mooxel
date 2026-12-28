@@ -25,4 +25,16 @@ jobs:
         with:
           name: mx-play-windows
           path: target/release/mx-play.exe
-      
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: cargo build --release -p mx-engine
+      - run: dotnet run -c Release
+        working-directory: ui/EngineCheck
+      - if: runner.os == 'Windows'
+        run: dotnet build ui/Mooxel/Mooxel.csproj -c Release -p:Platform=x64
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mooxel-app-windows
+          path: ui/Mooxel/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/
