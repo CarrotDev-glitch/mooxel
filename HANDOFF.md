@@ -1,3 +1,54 @@
+# Latest: playback waits for the proxy (28 December 2026)
+- Owner's PC, RTX 3050: `effects_time` shapes now 0.6 to 0.8 ms (shape shader alone 11.6 ms). Slow shapes fixed.
+- Playback of a 2160x3840, 60 fps video stuttered with the CPU at 100%. The proxy folder held only `-540.mov`
+  files, so no 1080 proxy had finished. **Likely** cause: playing the original while the proxy was made; or the
+  app run was an older build. Not confirmed.
+- Changed (`phase4-proxy-wait.patch`): Play does nothing until proxies are ready; messages "Preparing the preview.
+  You can play when it is ready." and "Preview ready." Seeking while preparing still reads the original.
+- Checked on Linux (software GPU): 127 tests, clippy, fmt, release build of `mx-engine`. Not run: Windows build,
+  WinUI app, the owner's PC.
+- Next: owner checks quality, sound, smoothness with the 1080 proxy. If it stutters, try `PROXY_HEIGHT` 540.
+  Then the timeline.
+
+---
+
+# Earlier: first run on the owner's PC (28 December 2026)
+No code has changed since slim 27.
+
+## Results on the owner's PC (RTX 3050)
+- `effects_time`, ms a frame: video 1.6, drop shadow 2.4, mask 1.7, feathered mask 1.8; shape 0.6, box shadow 0.6,
+  drop shadow 0.8, blur 0.7, oversized 0.7; shape shader alone 11.6. **Slow shapes are fixed.**
+- Playback in the app: heavy stutter and lag, CPU at 100%.
+- Test video: 2160x3840, 60 fps.
+- `%LOCALAPPDATA%\Mooxel\proxies` holds only `-540.mov` files, no `-1080.mov`.
+
+## Not known
+- Whether the app that was run had the 1080 change (the old folder `C:\Users\hp\Mooxel\mooxel` may differ), or
+  the 1080 proxy never finished (closing the app cancels it).
+- Which process used the CPU. Likely, not confirmed: the 4K original being played while no proxy was ready.
+- Picture quality and sound: not reported.
+
+## Next, in order
+1. Check `PROXY_HEIGHT` in the folder the owner builds from, rebuild, open the video, wait for `-1080.mov`, reopen
+   and play. If it still stutters, compare with 540.
+2. Get quality and sound results. Consider showing proxy progress instead of stuttering through the original.
+3. Start the timeline once playback is smooth. Phase 3 is not signed off; Phase 4 is about 5% done.
+
+---
+
+# Latest: first run on the owner's PC (28 December 2026)
+- CI built the Windows app, and the local engine build works. The window opened a portrait video and showed the
+  picture. **Not yet reported:** sound, play/pause smoothness, `effects_time` output (slow shapes unconfirmed).
+- Owner: picture looks low quality. Likely cause: the engine played tall videos from 540 px proxies. Changed
+  `PROXY_HEIGHT` to 1080 in `mx-engine/src/worker.rs`. **Not built or tested**; check quality and smoothness.
+  If still soft, check the source file's own resolution.
+- Local build errors on the PC (`mx_play::load`, `Player::name`) went away after `cargo clean`: stale build output
+  was the likely cause.
+- `phase4-shell.patch` does not include the 1080 change; the files under `repo/` do.
+- Phase 4 is about 5% done. Next: the timeline.
+
+---
+
 # Mooxel port: Phase 4 handoff, first session (28 December 2026)
 
 Phase 4 has started by the owner's choice. **Phase 3 is not signed off.** Attach `Mooxel_full_slim_26.zip`. Not pushed.

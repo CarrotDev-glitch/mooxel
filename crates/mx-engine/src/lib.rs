@@ -230,6 +230,50 @@ mod tests {
         }
     }
 
+    fn message(engine: *const Engine) -> String {
+        let mut text = [0; 500];
+        let n = unsafe { mx_engine_message(engine, text.as_mut_ptr(), text.len()) };
+        String::from_utf8_lossy(&text[..n]).into_owned()
+    }
+
+    #[test]
+    fn a_large_video_plays_only_once_its_proxy_is_ready() {
+        let tools = match mx_media::Tools::find() {
+            Ok(tools) => tools,
+            Err(e) => {
+                assert!(std::env::var_os("MOOXEL_REQUIRE_FFMPEG").is_none(), "{e}");
+                return eprintln!("SKIPPED: {e}");
+            }
+        };
+        let folder = std::env::temp_dir().join(format!("mx-engine-proxy-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        // Only this test makes proxies, so no other reads the variable.
+        std::env::set_var("MOOXEL_CACHE", &folder);
+        let video = folder.join("large.mp4");
+        let made = std::process::Command::new(&tools.ffmpeg)
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=30:duration=4"])
+            .args(["-pix_fmt", "yuv420p"])
+            .arg(&video)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let engine = mx_engine_new();
+        let name = CString::new(video.to_str().unwrap()).unwrap();
+        unsafe {
+            mx_engine_open(engine, name.as_ptr());
+            // Asked for while the proxy is still being made.
+            mx_engine_play_pause(engine);
+        }
+        let opened = wait(engine, "opened", |s| s.busy == 0 && s.frame > 0);
+        assert_eq!(opened.playing, 0);
+        assert!(message(engine).starts_with("Preparing"), "{}", message(engine));
+        wait(engine, "proxy", |_| message(engine) == "Preview ready.");
+        unsafe { mx_engine_play_pause(engine) };
+        wait(engine, "playing", |s| s.playing == 1 && s.time > 0.2);
+        unsafe { mx_engine_free(engine) };
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
     /// Skipped where FFmpeg is missing, unless `MOOXEL_REQUIRE_FFMPEG` is set.
     #[test]
     fn opens_a_project_draws_plays_and_pauses() {

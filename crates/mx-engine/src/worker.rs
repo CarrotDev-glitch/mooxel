@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 
 const FPS: f64 = 30.0;
 /// Videos taller than this are played from small copies.
-const PROXY_HEIGHT: u32 = 540;
+const PROXY_HEIGHT: u32 = 1080;
+/// Playing the large original while its copy is made stutters and takes the processor from the copying.
+const PREPARING: &str = "Preparing the preview. You can play when it is ready.";
 
 struct Open {
     project: Project,
@@ -48,8 +50,12 @@ fn open(path: PathBuf, shared: &Mutex<Shared>) -> Result<Open, String> {
     if !problems.is_empty() {
         shared.say(problems.join("; "));
     }
+    let proxying = media.proxies_pending();
+    if proxying > 0 {
+        shared.say(PREPARING);
+    }
     Ok(Open {
-        proxying: media.proxies_pending(),
+        proxying,
         project,
         media,
         mix,
@@ -80,7 +86,11 @@ fn frame(gpu: &Gpu, open: &mut Open, area: (u32, u32), elapsed: f64, shared: &Mu
     let left = open.media.proxies_pending();
     if left != open.proxying {
         open.proxying = left;
-        for why in open.media.take_proxy_errors() {
+        let errors = open.media.take_proxy_errors();
+        if left == 0 && errors.is_empty() {
+            lock(shared).say("Preview ready.");
+        }
+        for why in errors {
             lock(shared).say(format!("No proxy: {why}"));
         }
         if left == 0 {
@@ -157,6 +167,11 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                 }
                 Command::PlayPause => {
                     if let Some(open) = &mut current {
+                        if open.media.proxies_pending() > 0 {
+                            lock(shared).say(PREPARING);
+                            command = inbox.try_recv().ok();
+                            continue;
+                        }
                         let (paused, at_end) = (
                             open.clock.state() == State::Paused,
                             open.clock.now(0.0) >= open.duration - 1.0 / FPS,
