@@ -66,7 +66,7 @@ pub(crate) fn in_out(p: &Project, mark_in: Option<f64>, mark_out: Option<f64>) -
 }
 
 /// Move clips together, held back by the ends of the timeline and by the clips that stay on their tracks.
-pub(crate) fn shift(p: &Project, ids: &[LayerId], by: f64) -> Result<Vec<Command>, Error> {
+pub(crate) fn shift(p: &mut Project, undo: &mut Vec<Command>, ids: &[LayerId], by: f64) -> Result<(), Error> {
     let rows = p.rows();
     let going: BTreeSet<&LayerId> = ids.iter().collect();
     if going.iter().any(|id| locked(p, id)) {
@@ -90,13 +90,15 @@ pub(crate) fn shift(p: &Project, ids: &[LayerId], by: f64) -> Result<Vec<Command
         }
     }
     let by = by.min(high).max(low);
-    let mut out = Vec::new();
     if by.is_finite() && by.abs() > 1e-6 {
         for id in going {
-            out.extend(clip_shift(p, id, by, false)?);
+            // One at a time: each writes the whole table of rows, so it must see the moves before it.
+            for command in clip_shift(p, id, by, false)? {
+                undo.push(command.apply(p)?);
+            }
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 /// Move every keyframe on the frame at `from` to `to`, or with `None` delete them.

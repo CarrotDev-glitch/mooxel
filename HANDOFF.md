@@ -1,3 +1,19 @@
+# Latest: timeline bugs from the owner's test (29 December 2026)
+
+## State
+- `phase4-split`: one commit on top of the J K L and loop commit, handed over as a patch.
+- Linux: `cargo test --all` 157 passed, clippy clean, `EngineCheck` passes. WinUI changes NOT compiled or run.
+
+## Fixed
+- Group move kept only the last clip's place (each write replaced the whole row table) but shifted every clip's footage.
+- A dragged clip showed its old place until the engine answered. The window now shows the result at once, and the
+  engine raises `revision` for refused and empty edits too.
+- Zoom was capped at 1x for short videos.
+- Shift+click selects as Ctrl+click does, and both can start a group drag.
+- Shortcuts: `Root` now takes the focus. A likely cause, not reproduced: needs the owner's test.
+
+---
+
 # Latest: J K L with sound, K stepping, looping (29 December 2026)
 
 ## State

@@ -333,6 +333,11 @@ fn layer(open: &mut Open, id: String, how: u32, name: String) -> Result<(), Erro
     Ok(())
 }
 
+/// Says that an edit which changed nothing has been dealt with.
+fn answer(shared: &Mutex<Shared>) {
+    lock(shared).status.revision += 1;
+}
+
 /// Brings the sound, the timeline and the picture up to date after an edit.
 fn edited(open: &mut Open, shared: &Mutex<Shared>) {
     open.media.adopt(open.session.project());
@@ -342,6 +347,15 @@ fn edited(open: &mut Open, shared: &Mutex<Shared>) {
         open.clock.control(|c| c.set_duration(duration));
         lock(shared).status.duration = duration;
     }
+    open.pacer.redraw();
+    let (clips, marked) = (timeline(open), marks(open));
+    saving(open, shared);
+    let mut new = lock(shared);
+    new.clips = clips;
+    new.marks = marked;
+    new.status.revision += 1;
+    // The mix takes a while: let the window read the new timeline meanwhile.
+    drop(new);
     match mixdown(open.session.project(), &open.media, 0.0, open.duration, false) {
         Ok(mixed) => {
             open.mix = Arc::new(mixed.audio);
@@ -349,13 +363,6 @@ fn edited(open: &mut Open, shared: &Mutex<Shared>) {
         }
         Err(why) => lock(shared).say(format!("Sound not updated: {why}")),
     }
-    open.pacer.redraw();
-    let (clips, marked) = (timeline(open), marks(open));
-    saving(open, shared);
-    let mut shared = lock(shared);
-    shared.clips = clips;
-    shared.marks = marked;
-    shared.status.revision += 1;
 }
 
 /// Loops between the in and out points, or with neither set the whole timeline, while `on`.
@@ -535,8 +542,11 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                                 edited(open, shared);
                                 loop_marks(open, looping);
                             }
-                            Ok(false) => {}
-                            Err(why) => lock(shared).say(refusal(why)),
+                            Ok(false) => answer(shared),
+                            Err(why) => {
+                                lock(shared).say(refusal(why));
+                                answer(shared);
+                            }
                         }
                     }
                 }
@@ -547,7 +557,10 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                                 edited(open, shared);
                                 loop_marks(open, looping);
                             }
-                            Err(why) => lock(shared).say(refusal(why)),
+                            Err(why) => {
+                                lock(shared).say(refusal(why));
+                                answer(shared);
+                            }
                         }
                     }
                 }
@@ -558,8 +571,11 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                                 edited(open, shared);
                                 loop_marks(open, looping);
                             }
-                            Ok(false) => {}
-                            Err(why) => lock(shared).say(refusal(why)),
+                            Ok(false) => answer(shared),
+                            Err(why) => {
+                                lock(shared).say(refusal(why));
+                                answer(shared);
+                            }
                         }
                     }
                 }
@@ -570,7 +586,10 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                                 edited(open, shared);
                                 loop_marks(open, looping);
                             }
-                            Err(why) => lock(shared).say(refusal(why)),
+                            Err(why) => {
+                                lock(shared).say(refusal(why));
+                                answer(shared);
+                            }
                         }
                     }
                 }

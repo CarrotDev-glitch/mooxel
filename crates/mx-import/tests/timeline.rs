@@ -10,6 +10,30 @@ fn saved(s: &Session) -> Value {
 }
 
 #[test]
+fn every_clip_of_a_group_moves() {
+    let mut s = Session::new(import(TWO).unwrap());
+    let ids = [LayerId("el-new-1".into()), LayerId("el-new-2".into())];
+    for id in &ids {
+        let row = s.project().rows()[id];
+        let trim = mx_model::Trim::DragEnd(row.start + 1.0);
+        let command = s.project().trim(id, trim, &|_| None).unwrap().unwrap();
+        s.execute(command).unwrap();
+    }
+    let before = ids.clone().map(|id| s.project().rows()[&id]);
+    let edit = Edit::MoveClips {
+        ids: ids.to_vec(),
+        by: 0.5,
+    };
+    s.execute(Command::Edit(edit)).unwrap();
+    for (id, was) in ids.iter().zip(before) {
+        let now = s.project().rows()[id];
+        assert!((now.start - was.start - 0.5).abs() < 1e-3, "{id:?} {was:?} {now:?}");
+    }
+    s.undo().unwrap();
+    assert_eq!(ids.map(|id| s.project().rows()[&id]), before);
+}
+
+#[test]
 fn marks_moves_and_keys_save_and_undo() {
     let mut s = Session::new(import(TWO).unwrap());
     let original = saved(&s);

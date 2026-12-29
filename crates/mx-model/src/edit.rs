@@ -529,7 +529,10 @@ impl Edit {
             }
             Edit::Marker { at } => marks::marker(p, *at)?,
             Edit::InOut { mark_in, mark_out } => marks::in_out(p, *mark_in, *mark_out)?,
-            Edit::MoveClips { ids, by } => marks::shift(p, ids, *by)?,
+            Edit::MoveClips { ids, by } => {
+                marks::shift(p, undo, ids, *by)?;
+                Vec::new()
+            }
             Edit::Keys { id, from, to } => marks::keys(p, id, *from, *to)?,
             Edit::Rename { id, name } => {
                 headers::rename(p, undo, id, name)?;

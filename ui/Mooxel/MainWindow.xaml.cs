@@ -108,6 +108,12 @@ public sealed partial class MainWindow : Window
             }
         };
         Root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+        // The buttons never take the focus, and without it somewhere in the window no shortcut is heard.
+        Root.IsTabStop = true;
+        Root.UseSystemFocusVisuals = false;
+        Root.Loaded += (_, _) => TakeKeys();
+        Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => TakeKeys()), true);
+        Activated += (_, _) => TakeKeys();
 
         CompositionTarget.Rendering += Refresh;
         Closed += (_, _) =>
@@ -224,6 +230,8 @@ public sealed partial class MainWindow : Window
         var scale = Root.XamlRoot?.RasterizationScale ?? 1;
         engine.SetArea((uint)Math.Max(1, e.NewSize.Width * scale), (uint)Math.Max(1, e.NewSize.Height * scale));
     }
+
+    private void TakeKeys() => Root.Focus(FocusState.Programmatic);
 
     private void Shortcut(VirtualKey key, Action action, VirtualKeyModifiers modifiers = VirtualKeyModifiers.None)
     {
@@ -434,6 +442,7 @@ public sealed partial class MainWindow : Window
         finally
         {
             asking = false;
+            TakeKeys();
         }
     }
 
@@ -531,6 +540,7 @@ public sealed partial class MainWindow : Window
         finally
         {
             asking = false;
+            TakeKeys();
         }
     }
 
@@ -555,5 +565,6 @@ public sealed partial class MainWindow : Window
         {
             Note.Text = error.Message;
         }
+        TakeKeys();
     }
 }

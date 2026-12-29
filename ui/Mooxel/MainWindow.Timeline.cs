@@ -24,6 +24,8 @@ public sealed partial class MainWindow
         /// <summary>The new start, end, key time or volume.</summary>
         public double Value;
         public bool Moved;
+        /// <summary>A click without a drag takes the clip out of the selection.</summary>
+        public bool Leaving;
         public Rectangle? Box;
     }
 
@@ -83,8 +85,8 @@ public sealed partial class MainWindow
             return;
         }
         var at = X(anchor);
-        // At most 12 pixels for each frame.
-        var most = Math.Max(1, 12 * duration / Frame / Timeline.ActualWidth);
+        // Up to 60 pixels for each frame, and never less than eight times, however short the video.
+        var most = Math.Max(8, 60 * duration / Frame / Timeline.ActualWidth);
         zoom = Math.Clamp(zoom * factor, 1, most);
         scroll = anchor - at / Scale;
         DrawTimeline();
@@ -200,6 +202,10 @@ public sealed partial class MainWindow
         Shortcut(VirtualKey.N, () => SnapButton.IsChecked = !Snapping);
         Shortcut((VirtualKey)187, () => Zoom(1.5, engine.Status().Time));
         Shortcut((VirtualKey)189, () => Zoom(1 / 1.5, engine.Status().Time));
+        // `+` is Shift and `=`, and the number pad has its own keys.
+        Shortcut((VirtualKey)187, () => Zoom(1.5, engine.Status().Time), shift);
+        Shortcut(VirtualKey.Add, () => Zoom(1.5, engine.Status().Time));
+        Shortcut(VirtualKey.Subtract, () => Zoom(1 / 1.5, engine.Status().Time));
         Shortcut(VirtualKey.Z, () => Zoom(0, 0), shift);
         Shortcut(VirtualKey.A, () =>
         {
@@ -316,22 +322,19 @@ public sealed partial class MainWindow
             DrawTimeline();
             return;
         }
-        if (ctrl)
+        // Shift and Ctrl add to the selection. On a clip already in it, a click takes it out and a drag moves all.
+        var leaving = (ctrl || shift) && picked.Contains(clip.Id);
+        if (ctrl || shift)
         {
-            if (!picked.Remove(clip.Id))
+            if (clip.Id == "el-bg" || !clip.Trims)
             {
-                picked.Add(clip.Id);
-                selected = clip.Id;
+                return;
             }
-            else if (selected == clip.Id)
-            {
-                selected = picked.FirstOrDefault();
-            }
-            DrawTimeline();
-            return;
+            picked.Add(clip.Id);
+            selected = clip.Id;
         }
         // Pressing one of several selected clips keeps them, so that they can be moved together.
-        if (!picked.Contains(clip.Id))
+        else if (!picked.Contains(clip.Id))
         {
             Select(clip.Id);
         }
@@ -367,10 +370,15 @@ public sealed partial class MainWindow
         {
             (kind, value) = (Drag.Clip, clip.Start);
         }
-        DrawTimeline();
-        if (!clip.Locked && (clip.Trims || kind is Drag.Key or Drag.Volume))
+        if (ctrl || shift)
         {
-            gesture = new Gesture { Kind = kind, Clip = clip, From = at, Value = value };
+            // These only select and move, wherever on the clip they start.
+            (kind, value, chosenKey) = (Drag.Clip, clip.Start, null);
+        }
+        DrawTimeline();
+        if (leaving || (!clip.Locked && (clip.Trims || kind is Drag.Key or Drag.Volume)))
+        {
+            gesture = new Gesture { Kind = kind, Clip = clip, From = at, Value = value, Leaving = leaving };
         }
     }
 
@@ -517,6 +525,13 @@ public sealed partial class MainWindow
         var clip = g.Clip!;
         if (!g.Moved)
         {
+            if (g.Leaving)
+            {
+                picked.Remove(clip.Id);
+                selected = picked.FirstOrDefault();
+                DrawTimeline();
+                return;
+            }
             // A plain click on one of several selected clips selects it alone.
             if (g.Kind == Drag.Clip && picked.Count > 1)
             {
@@ -524,6 +539,11 @@ public sealed partial class MainWindow
             }
             return;
         }
+        if (clip.Locked)
+        {
+            return;
+        }
+        var group = g.Kind == Drag.Clip && picked.Count > 1 && picked.Contains(clip.Id);
         switch (g.Kind)
         {
             case Drag.Volume:
@@ -532,7 +552,7 @@ public sealed partial class MainWindow
             case Drag.Key when chosenKey is var (id, from):
                 engine.EditTimeline(id, TimelineOp.MoveKeys, from, g.Value);
                 break;
-            case Drag.Clip when picked.Count > 1 && picked.Contains(clip.Id):
+            case Drag.Clip when group:
                 engine.EditTimeline(Picked(), TimelineOp.MoveClips, g.Value - clip.Start);
                 break;
             case Drag.Clip:
@@ -542,7 +562,23 @@ public sealed partial class MainWindow
                 engine.TrimClip(clip.Id, g.Kind == Drag.Left ? Trim.DragStart : Trim.DragEnd, g.Value);
                 break;
         }
-        // A refused edit changes nothing, so the bars are put back here.
+        ShowEarly(g, clip, group);
+    }
+
+    /// <summary>Draws where the drag ended while the engine does the edit. It answers every edit, a refused one too,
+    /// with the clips as they really are.</summary>
+    private void ShowEarly(Gesture g, Clip held, bool group)
+    {
+        var by = g.Value - held.Start;
+        clips = clips.Select(c => g.Kind switch
+        {
+            Drag.Clip when c.Id == held.Id || (group && picked.Contains(c.Id)) =>
+                c with { Start = c.Start + by, End = c.End + by },
+            Drag.Left when c.Id == held.Id => c with { Start = g.Value },
+            Drag.Right when c.Id == held.Id => c with { End = g.Value },
+            Drag.Volume when c.Id == held.Id => c with { Volume = g.Value },
+            _ => c,
+        }).ToArray();
         DrawTimeline();
     }
 
