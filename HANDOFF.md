@@ -1,3 +1,22 @@
+# Latest: transitions on the timeline (29 December 2026)
+
+- Added: `Edit::Transition`, timeline ops 8 and 9, a Transitions strip (click applies to the selected clip, drag
+  drops on a clip), Remove, an orange mark on clips. Clip lines gained two transition lengths before the name.
+- Checked on Linux: model and engine tests, clippy. WinUI code NOT compiled or run.
+- Still open: roll and slide across overlapping transition pairs; autosave; export. Next: inspector.
+
+---
+
+# Latest: timeline patches pushed, package rebuilt (29 December 2026)
+
+- `phase4-split` is at `ceb33df` on GitHub, with every timeline patch in it. Nothing left to apply.
+- The owner applied the patches and tested; results were not reported. CI result for `ceb33df` not seen.
+- A pull request into `main` was not confirmed. Check PR #4 too. Do not merge for the owner.
+- Not done: transitions at a cut, autosave, export. Next: slice 5 (inspector).
+- Older entries below that say "Not pushed" or "handed over as a patch" are history.
+
+---
+
 # Latest: clock past the end after turning Loop off (29 December 2026)
 
 - Owner saw 135.46 / 75.58 s. The time heard kept what earlier loop wraps had added. Fixed in `mx-output`, with a

@@ -67,6 +67,8 @@ public enum TimelineOp : uint
     MoveKeys,
     DeleteKeys,
     Volume,
+    TransitionIn,
+    TransitionOut,
 }
 
 /// <summary>The Rust engine (mx_engine). Playback runs on its own thread, so no call here waits for it.</summary>

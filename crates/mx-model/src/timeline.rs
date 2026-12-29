@@ -582,4 +582,25 @@ mod tests {
         run(&mut s, "v", Trim::RippleStart(2.0));
         assert_eq!(row(&s, "v"), (2.0, 5.0));
     }
+
+    #[test]
+    fn a_transition_is_set_removed_and_undone() {
+        let mut session = project(&[("a", 0.0, 4.0, Some(json!({})), None)]);
+        let id = LayerId("a".into());
+        let set = |name: Option<&str>| {
+            Command::Edit(crate::Edit::Transition {
+                id: LayerId("a".into()),
+                out: false,
+                name: name.map(Into::into),
+                length: 0.5,
+            })
+        };
+        let data = |s: &Session| s.project().require(&id).unwrap().extra["media"]["data"].clone();
+        assert!(session.execute(set(Some("fade"))).is_ok());
+        assert_eq!(data(&session), json!({"vTrIn": "fade", "vTrDurIn": "0.50"}));
+        assert!(session.execute(set(None)).is_ok());
+        assert_eq!(data(&session), json!({}));
+        assert!(session.undo().is_ok() && session.undo().is_ok());
+        assert_eq!(data(&session), json!({}));
+    }
 }

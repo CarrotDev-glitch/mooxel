@@ -48,7 +48,7 @@ public sealed partial class MainWindow : Window
     private const double Snap = 7;
 
     private sealed record Clip(string Id, int Lane, double Start, double End, double Low, double High, bool Trims,
-        double[] Keys, bool Hidden, bool Locked, string Kind, double Volume, string Name)
+        double[] Keys, bool Hidden, bool Locked, string Kind, double Volume, double TrIn, double TrOut, string Name)
     {
         public static Clip Parse(string line)
         {
@@ -57,7 +57,7 @@ public sealed partial class MainWindow : Window
             var keys = p[7].Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(k => double.Parse(k, CultureInfo.InvariantCulture)).ToArray();
             return new Clip(p[0], int.Parse(p[1], CultureInfo.InvariantCulture), Number(2), Number(3), Number(4),
-                Number(5), p[6] == "1", keys, p[8] == "1", p[9] == "1", p[10], Number(11), p[12]);
+                Number(5), p[6] == "1", keys, p[8] == "1", p[9] == "1", p[10], Number(11), Number(12), Number(13), p[14]);
         }
     }
 
@@ -329,6 +329,8 @@ public sealed partial class MainWindow : Window
             {
                 Stroke(X(clip.Start), X(clip.End), VolumeY(clip, clip.Volume), 1, Microsoft.UI.Colors.Gold);
             }
+            DrawTransition(clip, clip.Start, clip.TrIn, top);
+            DrawTransition(clip, clip.End - clip.TrOut, clip.TrOut, top);
             foreach (var key in clip.Keys.Distinct().Where(k => k >= clip.Start - 0.001 && k <= clip.End + 0.001))
             {
                 var on = chosenKey == (clip.Id, key);

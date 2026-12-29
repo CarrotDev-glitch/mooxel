@@ -23,6 +23,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Button x:Name="OpenButton" Content="Open" Click="OpenClicked" IsTabStop="False" AllowFocusOnInteraction="False" />
             <Button x:Name="SaveButton" Grid.Column="1" Content="Save" Click="SaveClicked" IsEnabled="False"
@@ -35,12 +36,15 @@
                           AllowFocusOnInteraction="False" />
             <ToggleButton x:Name="LoopButton" Grid.Column="6" Content="Loop" Click="LoopClicked" IsTabStop="False"
                           AllowFocusOnInteraction="False" />
+            <ToggleButton x:Name="TransitionsButton" Grid.Column="7" Content="Transitions" Click="TransitionsClicked"
+                          IsTabStop="False" AllowFocusOnInteraction="False" />
             <TextBlock x:Name="Clock" Grid.Column="4" Text="0.00 / 0.00 s" VerticalAlignment="Center" />
         </Grid>
 
         <!-- The backgrounds let the wheel be heard over the empty parts too. -->
         <Grid Grid.Row="2" Margin="12,0,12,8" Background="Transparent" PointerWheelChanged="TimelineWheel">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -53,11 +57,32 @@
             <Canvas x:Name="Headers" Background="#FF242424" VerticalAlignment="Top" />
             <Canvas x:Name="Timeline" Grid.Column="1" Background="#FF1C1C1C" VerticalAlignment="Top" SizeChanged="TimelineSizeChanged"
                     PointerPressed="TimelinePressed" PointerMoved="TimelineMoved" PointerReleased="TimelineReleased"
-                    PointerCaptureLost="TimelineCaptureLost" />
+                    PointerCaptureLost="TimelineCaptureLost" AllowDrop="True" DragOver="TimelineDragOver" Drop="TimelineDrop" />
             </Grid>
         </ScrollViewer>
         <ScrollBar x:Name="Scroll" Grid.Row="1" Margin="220,0,0,0" Orientation="Horizontal" IndicatorMode="MouseIndicator"
                    IsTabStop="False" ValueChanged="ScrollChanged" />
+        <Grid x:Name="TransitionPanel" Grid.Row="2" Visibility="Collapsed" Margin="0,6,0,0" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <NumberBox x:Name="TransitionLength" Header="Seconds" Width="90" Value="0.6" Minimum="0.1" Maximum="3"
+                       SmallChange="0.1" SpinButtonPlacementMode="Compact" />
+            <!-- Click applies to the selected clip; drag puts it where it is dropped. -->
+            <ListView x:Name="TransitionList" Grid.Column="1" Height="56" SelectionMode="None" IsItemClickEnabled="True"
+                      ItemClick="TransitionPicked" CanDragItems="True" DragItemsStarting="TransitionDragStarting"
+                      ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                      ScrollViewer.VerticalScrollMode="Disabled">
+                <ListView.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <ItemsStackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ListView.ItemsPanel>
+            </ListView>
+            <Button Grid.Column="2" Content="Remove" Click="RemoveTransitions" IsTabStop="False" VerticalAlignment="Bottom" />
+        </Grid>
         </Grid>
 
         <TextBlock x:Name="Note" Grid.Row="3" Margin="12,0,12,8" TextWrapping="Wrap" MaxLines="3" Opacity="0.7" />
