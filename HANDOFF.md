@@ -2,6 +2,8 @@
 - Applied the missing `phase4-timeline`, `phase4-trim`, `phase4-save`, and `phase4-tools` patches as separate commits
   after the already-present shell and proxy-wait work. The result matches `repo/`, including `PROXY_HEIGHT = 1080`;
   no branch-only Phase 4 work was discarded.
+- Fixed the proxy readiness engine test so it observes the open/preparation state before asking to play, using a
+  long fixture so a fast encoder cannot complete the proxy before the assertion.
 - Validation and CI follow-up: pending in this session.
 
 ---
