@@ -5,9 +5,10 @@ use mx_audio::clock::{State, Transport};
 use mx_audio::mix::mixdown;
 use mx_audio::Stereo;
 use mx_media::{Media, Tools};
-use mx_model::Project;
+use mx_model::{Error, LayerId, Session, Trim};
 use mx_play::{fit, load, Clock, Pacer};
-use mx_render::scene::{artboard, clips, Options};
+use mx_render::media::MediaSource;
+use mx_render::scene::{artboard, Options};
 use mx_render::Gpu;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -21,7 +22,7 @@ const PROXY_HEIGHT: u32 = 1080;
 const PREPARING: &str = "Preparing the preview. You can play when it is ready.";
 
 struct Open {
-    project: Project,
+    session: Session,
     media: Media,
     mix: Arc<Stereo>,
     duration: f64,
@@ -56,7 +57,7 @@ fn open(path: PathBuf, shared: &Mutex<Shared>) -> Result<Open, String> {
     }
     Ok(Open {
         proxying,
-        project,
+        session: Session::new(project),
         media,
         mix,
         duration,
@@ -66,15 +67,66 @@ fn open(path: PathBuf, shared: &Mutex<Shared>) -> Result<Open, String> {
     })
 }
 
-/// The lines of `Shared::clips`. A layer without a row is shown all the way through.
-fn timeline(project: &Project, duration: f64) -> String {
-    let rows = clips(project);
+/// The lines of `Shared::clips`. A layer without a row is shown all the way through, and cannot be trimmed.
+fn timeline(open: &Open) -> String {
+    let project = open.session.project();
+    let rows = project.rows();
     let line = |layer: &mx_model::Layer| {
-        let (start, end) = rows.get(&layer.id).map_or((0.0, duration), |c| (c.start, c.end));
-        let name = layer.name.as_deref().unwrap_or(&layer.id.0).replace(['\t', '\n', '\r'], " ");
-        format!("{start:.3}\t{end:.3}\t{name}\n")
+        let row = rows.get(&layer.id);
+        let (start, end) = row.map_or((0.0, open.duration), |r| (r.start, r.end));
+        let limit = project.drag_limits(&layer.id, open.media.duration(&layer.id));
+        let (low, high) = limit.map_or((start, end), |l| (l.start, l.end));
+        let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+        let (id, name) = (clean(&layer.id.0), clean(layer.name.as_deref().unwrap_or(&layer.id.0)));
+        let trims = u8::from(row.is_some());
+        format!("{id}\t{start:.3}\t{end:.3}\t{low:.3}\t{high:.3}\t{trims}\t{name}\n")
     };
     project.layers.iter().rev().map(line).collect()
+}
+
+/// Why an edit was refused, for the person editing.
+fn refusal(error: Error) -> String {
+    match error {
+        Error::Invalid(why) => why.into(),
+        Error::NothingToUndo => "Nothing to undo.".into(),
+        Error::NothingToRedo => "Nothing to redo.".into(),
+        other => format!("Cannot edit: {other}"),
+    }
+}
+
+/// `how` as in `mx_engine_trim`. Returns whether anything changed.
+fn trim(open: &mut Open, id: &LayerId, how: u32, time: f64) -> Result<bool, Error> {
+    let playhead = open.clock.now(0.0);
+    let trim = match how {
+        0 => Trim::Start(playhead),
+        1 => Trim::End(playhead),
+        2 => Trim::RippleStart(playhead),
+        3 => Trim::RippleEnd(playhead),
+        4 => Trim::DragStart(time),
+        5 => Trim::DragEnd(time),
+        _ => return Err(Error::Invalid("Unknown kind of trim.")),
+    };
+    let Some(command) = open.session.project().trim(id, trim, open.media.duration(id))? else {
+        return Ok(false);
+    };
+    open.session.execute(command)?;
+    Ok(true)
+}
+
+/// Brings the sound, the timeline and the picture up to date after an edit.
+fn edited(open: &mut Open, shared: &Mutex<Shared>) {
+    match mixdown(open.session.project(), &open.media, 0.0, open.duration, false) {
+        Ok(mixed) => {
+            open.mix = Arc::new(mixed.audio);
+            open.clock.set_mix(open.mix.clone());
+        }
+        Err(why) => lock(shared).say(format!("Sound not updated: {why}")),
+    }
+    open.pacer.redraw();
+    let clips = timeline(open);
+    let mut shared = lock(shared);
+    shared.clips = clips;
+    shared.status.revision += 1;
 }
 
 /// Straight RGBA to premultiplied BGRA.
@@ -113,8 +165,15 @@ fn frame(gpu: &Gpu, open: &mut Open, area: (u32, u32), elapsed: f64, shared: &Mu
     let Some(number) = open.pacer.due(t, FPS, playing) else {
         return Ok(());
     };
-    let (width, height) = fit(artboard(&open.project), area);
-    let (picture, skipped) = gpu.draw(&open.project, number as f64 / FPS, width, height, Options::default(), &open.media)?;
+    let (width, height) = fit(artboard(open.session.project()), area);
+    let (picture, skipped) = gpu.draw(
+        open.session.project(),
+        number as f64 / FPS,
+        width,
+        height,
+        Options::default(),
+        &open.media,
+    )?;
     let mut drawn = gpu.read(&picture)?;
     for_screen(&mut drawn.rgba);
     if open.media.take_stale() {
@@ -155,17 +214,19 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
             Err(RecvTimeoutError::Disconnected) => return,
         };
         while let Some(next) = command {
+            let undo = matches!(next, Command::Undo);
             match next {
                 Command::Quit => return,
                 Command::Open(path) => {
                     let opened = open(path.clone(), shared);
+                    let clips = opened.as_ref().map(timeline).unwrap_or_default();
                     let mut status = lock(shared);
                     status.status.busy = 0;
                     match opened {
                         Ok(opened) => {
                             status.status.duration = opened.duration;
-                            status.status.opened += 1;
-                            status.clips = timeline(&opened.project, opened.duration);
+                            status.status.revision += 1;
+                            status.clips = clips;
                             current = Some(opened);
                         }
                         Err(why) => status.say(format!("Cannot open {}: {why}", path.display())),
@@ -198,6 +259,24 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                             }
                             c.play();
                         });
+                    }
+                }
+                Command::Trim(id, how, time) => {
+                    if let Some(open) = &mut current {
+                        match trim(open, &LayerId(id), how, time) {
+                            Ok(true) => edited(open, shared),
+                            Ok(false) => {}
+                            Err(why) => lock(shared).say(refusal(why)),
+                        }
+                    }
+                }
+                Command::Undo | Command::Redo => {
+                    if let Some(open) = &mut current {
+                        let done = if undo { open.session.undo() } else { open.session.redo() };
+                        match done {
+                            Ok(()) => edited(open, shared),
+                            Err(why) => lock(shared).say(refusal(why)),
+                        }
                     }
                 }
                 Command::Seek(t) => {

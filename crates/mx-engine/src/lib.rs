@@ -16,6 +16,9 @@ pub(crate) enum Command {
     PlayPause,
     Seek(f64),
     Area(u32, u32),
+    Trim(String, u32, f64),
+    Undo,
+    Redo,
     Quit,
 }
 
@@ -34,8 +37,8 @@ pub struct Status {
     pub playing: u32,
     /// A file is being opened.
     pub busy: u32,
-    /// Goes up with every project opened.
-    pub opened: u64,
+    /// Goes up whenever the clips change: a project opened, or an edit.
+    pub revision: u64,
 }
 
 #[derive(Default)]
@@ -44,7 +47,8 @@ pub(crate) struct Shared {
     /// The newest frame as premultiplied BGRA, which is what a WinUI bitmap holds.
     pub pixels: Vec<u8>,
     pub message: String,
-    /// One line per clip, top layer first: start, end and name, with tabs between.
+    /// One line per clip, top layer first, with tabs between: id, start, end, how far each edge can be dragged,
+    /// 1 if it can be trimmed (else 0), and name.
     pub clips: String,
 }
 
@@ -153,6 +157,40 @@ pub unsafe extern "C" fn mx_engine_seek(engine: *const Engine, time: f64) {
     }
 }
 
+/// Trims the clip of layer `id`. `how`: 0 start to the playhead, 1 end to the playhead, 2 and 3 the same but
+/// closing the gap (video and sound), 4 start to `time`, 5 end to `time` (a dragged edge). `time` is in seconds
+/// and is used by 4 and 5 only.
+///
+/// # Safety
+/// `engine` must come from `mx_engine_new`; `id` must be a NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_trim(engine: *const Engine, id: *const c_char, how: u32, time: f64) {
+    let (Some(engine), false) = (engine.as_ref(), id.is_null()) else {
+        return;
+    };
+    if let (Ok(id), true) = (CStr::from_ptr(id).to_str(), time.is_finite()) {
+        engine.send(Command::Trim(id.into(), how, time));
+    }
+}
+
+/// # Safety
+/// `engine` must come from `mx_engine_new`.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_undo(engine: *const Engine) {
+    if let Some(engine) = engine.as_ref() {
+        engine.send(Command::Undo);
+    }
+}
+
+/// # Safety
+/// `engine` must come from `mx_engine_new`.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_redo(engine: *const Engine) {
+    if let Some(engine) = engine.as_ref() {
+        engine.send(Command::Redo);
+    }
+}
+
 /// The room the preview has, in screen pixels. Frames are drawn to fit it.
 ///
 /// # Safety
@@ -250,6 +288,21 @@ mod tests {
         }
     }
 
+    /// The tests take turns: each makes a GPU device, and two at once are a suspect for the access violation
+    /// seen on Windows CI.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    fn clips(engine: *const Engine) -> String {
+        let mut text = [0; 1000];
+        let n = unsafe { mx_engine_clips(engine, text.as_mut_ptr(), text.len()) };
+        String::from_utf8_lossy(&text[..n]).into_owned()
+    }
+
+    fn lock_turn() -> MutexGuard<'static, ()> {
+        // A test that failed must not fail the next.
+        ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn message(engine: *const Engine) -> String {
         let mut text = [0; 500];
         let n = unsafe { mx_engine_message(engine, text.as_mut_ptr(), text.len()) };
@@ -258,6 +311,7 @@ mod tests {
 
     #[test]
     fn a_large_video_plays_only_once_its_proxy_is_ready() {
+        let _turn = lock_turn();
         let tools = match mx_media::Tools::find() {
             Ok(tools) => tools,
             Err(e) => {
@@ -287,12 +341,32 @@ mod tests {
         let opened = wait(engine, "opened", |s| s.busy == 0 && s.frame > 0);
         assert_eq!(opened.playing, 0);
         assert!(message(engine).starts_with("Preparing"), "{}", message(engine));
-        let mut clips = [0; 100];
-        let n = unsafe { mx_engine_clips(engine, clips.as_mut_ptr(), clips.len()) };
-        assert_eq!(&clips[..n], b"0.000\t4.000\tv0\n");
+        assert_eq!(clips(engine), "v0\t0.000\t4.000\t0.000\t4.000\t1\tv0\n");
         wait(engine, "proxy", |_| message(engine) == "Preview ready.");
         unsafe { mx_engine_play_pause(engine) };
         wait(engine, "playing", |s| s.playing == 1 && s.time > 0.2);
+        unsafe { mx_engine_play_pause(engine) };
+        unsafe { mx_engine_seek(engine, 1.0) };
+        let before = wait(engine, "seek", |s| s.playing == 0 && (s.time - 1.0).abs() < 0.04);
+        let v0 = CString::new("v0").unwrap();
+        // `[` at the playhead, then a dragged right edge.
+        unsafe { mx_engine_trim(engine, v0.as_ptr(), 0, 0.0) };
+        wait(engine, "trim", |s| s.revision == before.revision + 1 && s.frame > before.frame);
+        assert_eq!(clips(engine), "v0\t1.000\t4.000\t0.000\t4.000\t1\tv0\n");
+        unsafe { mx_engine_trim(engine, v0.as_ptr(), 5, 3.0) };
+        wait(engine, "drag", |s| s.revision == before.revision + 2);
+        assert_eq!(clips(engine), "v0\t1.000\t3.000\t0.000\t4.000\t1\tv0\n");
+        unsafe { mx_engine_undo(engine) };
+        unsafe { mx_engine_undo(engine) };
+        wait(engine, "undo", |s| s.revision == before.revision + 4);
+        assert_eq!(clips(engine), "v0\t0.000\t4.000\t0.000\t4.000\t1\tv0\n");
+        unsafe { mx_engine_redo(engine) };
+        wait(engine, "redo", |s| s.revision == before.revision + 5);
+        assert_eq!(clips(engine), "v0\t1.000\t4.000\t0.000\t4.000\t1\tv0\n");
+        // What cannot be done is said, and changes nothing.
+        unsafe { mx_engine_redo(engine) };
+        unsafe { mx_engine_redo(engine) };
+        wait(engine, "nothing", |_| message(engine) == "Nothing to redo.");
         unsafe { mx_engine_free(engine) };
         std::fs::remove_dir_all(folder).unwrap();
     }
@@ -300,6 +374,7 @@ mod tests {
     /// Skipped where FFmpeg is missing, unless `MOOXEL_REQUIRE_FFMPEG` is set.
     #[test]
     fn opens_a_project_draws_plays_and_pauses() {
+        let _turn = lock_turn();
         if let Err(e) = mx_media::Tools::find() {
             assert!(std::env::var_os("MOOXEL_REQUIRE_FFMPEG").is_none(), "{e}");
             return eprintln!("SKIPPED: {e}");

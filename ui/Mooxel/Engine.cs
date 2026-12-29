@@ -15,7 +15,18 @@ public struct Status
     public uint Height;
     public uint Playing;
     public uint Busy;
-    public ulong Opened;
+    public ulong Revision;
+}
+
+/// <summary>How to trim; the numbers of `mx_engine_trim`.</summary>
+public enum Trim : uint
+{
+    Start,
+    End,
+    RippleStart,
+    RippleEnd,
+    DragStart,
+    DragEnd,
 }
 
 /// <summary>The Rust engine (mx_engine). Playback runs on its own thread, so no call here waits for it.</summary>
@@ -45,7 +56,13 @@ public sealed class Engine : IDisposable
         return Encoding.UTF8.GetString(text, 0, (int)length);
     }
 
-    /// <summary>One line per clip, top layer first: start, end and name, with tabs between.</summary>
+    /// <summary>Trims the clip of a layer. `time` is where a dragged edge was dropped.</summary>
+    public void TrimClip(string id, Trim how, double time = 0) => mx_engine_trim(Handle, id, (uint)how, time);
+    public void Undo() => mx_engine_undo(Handle);
+    public void Redo() => mx_engine_redo(Handle);
+
+    /// <summary>One line per clip, top layer first, with tabs between: id, start, end, how far each edge can be
+    /// dragged, 1 if it can be trimmed (else 0), and name.</summary>
     public string Clips()
     {
         var text = new byte[(int)mx_engine_clips(Handle, null, 0)];
@@ -73,5 +90,8 @@ public sealed class Engine : IDisposable
     [DllImport(Library)] private static extern void mx_engine_status(IntPtr engine, out Status status);
     [DllImport(Library)] private static extern int mx_engine_frame(IntPtr engine, byte[] pixels, nuint length);
     [DllImport(Library)] private static extern nuint mx_engine_clips(IntPtr engine, byte[]? text, nuint length);
+    [DllImport(Library)] private static extern void mx_engine_trim(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, uint how, double time);
+    [DllImport(Library)] private static extern void mx_engine_undo(IntPtr engine);
+    [DllImport(Library)] private static extern void mx_engine_redo(IntPtr engine);
     [DllImport(Library)] private static extern nuint mx_engine_message(IntPtr engine, byte[] text, nuint length);
 }

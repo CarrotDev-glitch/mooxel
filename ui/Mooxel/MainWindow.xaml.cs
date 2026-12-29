@@ -20,9 +20,12 @@ public sealed partial class MainWindow : Window
     private ulong message;
     // Set while the slider is moved by playback rather than by the user.
     private bool following;
-    private ulong opened;
+    private ulong revision;
     private double duration;
-    private (double Start, double End, string Name)[] clips = [];
+    private Clip[] clips = [];
+    private string? selected;
+    // The edge being dragged, if one is: which clip, which side, where it is now and the clip as drawn.
+    private (Clip Clip, bool Left, double Time, Border Bar)? dragged;
     private readonly Microsoft.UI.Xaml.Shapes.Rectangle playhead = new()
     {
         Width = 2,
@@ -30,6 +33,20 @@ public sealed partial class MainWindow : Window
         IsHitTestVisible = false,
     };
     private const double Lane = 28;
+    // The strip above the lanes, where a click only moves the playhead.
+    private const double Ruler = 16;
+    // How near an edge the pointer must be to drag it.
+    private const double Grip = 8;
+
+    private sealed record Clip(string Id, double Start, double End, double Low, double High, bool Trims, string Name)
+    {
+        public static Clip Parse(string line)
+        {
+            var p = line.Split('\t');
+            double Number(int i) => double.Parse(p[i], CultureInfo.InvariantCulture);
+            return new Clip(p[0], Number(1), Number(2), Number(3), Number(4), p[5] == "1", p[6]);
+        }
+    }
 
     public MainWindow()
     {
@@ -43,6 +60,15 @@ public sealed partial class MainWindow : Window
             engine.PlayPause();
         };
         Root.KeyboardAccelerators.Add(space);
+        // `[` and `]` have no names among the virtual keys.
+        Shortcut((VirtualKey)219, () => TrimSelected(Trim.Start));
+        Shortcut((VirtualKey)221, () => TrimSelected(Trim.End));
+        Shortcut(VirtualKey.Q, () => TrimSelected(Trim.RippleStart));
+        Shortcut(VirtualKey.W, () => TrimSelected(Trim.RippleEnd));
+        Shortcut(VirtualKey.Z, engine.Undo, VirtualKeyModifiers.Control);
+        Shortcut(VirtualKey.Y, engine.Redo, VirtualKeyModifiers.Control);
+        Shortcut(VirtualKey.Z, engine.Redo, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift);
+        Shortcut(VirtualKey.Escape, () => Select(null));
         Root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
 
         CompositionTarget.Rendering += Refresh;
@@ -72,15 +98,12 @@ public sealed partial class MainWindow : Window
             Note.Text = engine.Message();
         }
 
-        if (status.Opened != opened)
+        // Not in the middle of a drag: the bar under the pointer must stay.
+        if (status.Revision != revision && dragged is null)
         {
-            opened = status.Opened;
+            revision = status.Revision;
             duration = status.Duration;
-            clips = engine.Clips().Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Select(line => line.Split('\t'))
-                .Select(p => (double.Parse(p[0], CultureInfo.InvariantCulture),
-                    double.Parse(p[1], CultureInfo.InvariantCulture), p[2]))
-                .ToArray();
+            clips = engine.Clips().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(Clip.Parse).ToArray();
             DrawTimeline();
         }
         if (duration > 0)
@@ -127,10 +150,40 @@ public sealed partial class MainWindow : Window
         engine.SetArea((uint)Math.Max(1, e.NewSize.Width * scale), (uint)Math.Max(1, e.NewSize.Height * scale));
     }
 
+    private void Shortcut(VirtualKey key, Action action, VirtualKeyModifiers modifiers = VirtualKeyModifiers.None)
+    {
+        var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
+        accelerator.Invoked += (_, args) =>
+        {
+            args.Handled = true;
+            action();
+        };
+        Root.KeyboardAccelerators.Add(accelerator);
+    }
+
+    private void TrimSelected(Trim how)
+    {
+        if (selected is null)
+        {
+            Note.Text = "Select a clip first.";
+            return;
+        }
+        engine.TrimClip(selected, how);
+    }
+
+    private void Select(string? id)
+    {
+        if (id != selected)
+        {
+            selected = id;
+            DrawTimeline();
+        }
+    }
+
     private void DrawTimeline()
     {
         Timeline.Children.Clear();
-        Timeline.Height = clips.Length * Lane;
+        Timeline.Height = Ruler + clips.Length * Lane;
         if (duration <= 0)
         {
             return;
@@ -138,31 +191,124 @@ public sealed partial class MainWindow : Window
         var scale = Timeline.ActualWidth / duration;
         for (var i = 0; i < clips.Length; i++)
         {
-            var (start, end, name) = clips[i];
-            var clip = new Border
+            var clip = clips[i];
+            var chosen = clip.Id == selected;
+            var bar = new Border
             {
-                Width = Math.Max(2, (Math.Min(end, duration) - start) * scale),
                 Height = Lane - 4,
                 CornerRadius = new CornerRadius(4),
-                Background = new SolidColorBrush(Microsoft.UI.Colors.SteelBlue),
-                Child = new TextBlock { Text = name, FontSize = 12, Margin = new Thickness(6, 3, 6, 0) },
+                Background = new SolidColorBrush(chosen ? Microsoft.UI.Colors.RoyalBlue : Microsoft.UI.Colors.SteelBlue),
+                // The frame marks the selected clip; its thick sides are the handles.
+                BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.DeepSkyBlue),
+                BorderThickness = chosen ? new Thickness(4, 2, 4, 2) : new Thickness(0),
+                Child = new TextBlock { Text = clip.Name, FontSize = 12, Margin = new Thickness(6, 1, 6, 0) },
+                Tag = clip,
             };
-            Canvas.SetLeft(clip, start * scale);
-            Canvas.SetTop(clip, i * Lane + 2);
-            Timeline.Children.Add(clip);
+            Place(bar, clip.Start, clip.End);
+            Canvas.SetTop(bar, Ruler + i * Lane + 2);
+            Timeline.Children.Add(bar);
         }
         playhead.Height = Timeline.Height;
         Timeline.Children.Add(playhead);
     }
 
+    private void Place(Border bar, double start, double end)
+    {
+        var scale = Timeline.ActualWidth / duration;
+        Canvas.SetLeft(bar, start * scale);
+        bar.Width = Math.Max(2, (Math.Min(end, duration) - start) * scale);
+    }
+
     private void TimelineSizeChanged(object sender, SizeChangedEventArgs e) => DrawTimeline();
 
-    private void TimelinePointer(object sender, PointerRoutedEventArgs e)
+    private double TimeAt(double x) => Math.Clamp(x / Timeline.ActualWidth, 0, 1) * duration;
+
+    private Clip? ClipAt(Windows.Foundation.Point at)
+    {
+        var lane = (int)Math.Floor((at.Y - Ruler) / Lane);
+        if (at.Y < Ruler || lane >= clips.Length)
+        {
+            return null;
+        }
+        var scale = Timeline.ActualWidth / duration;
+        var clip = clips[lane];
+        return at.X >= clip.Start * scale && at.X <= Math.Max(clip.End * scale, clip.Start * scale + 2) ? clip : null;
+    }
+
+    private void TimelinePressed(object sender, PointerRoutedEventArgs e)
     {
         var point = e.GetCurrentPoint(Timeline);
-        if (duration > 0 && point.Properties.IsLeftButtonPressed && Timeline.ActualWidth > 0)
+        if (duration <= 0 || Timeline.ActualWidth <= 0 || !point.Properties.IsLeftButtonPressed)
         {
-            engine.Seek(Math.Clamp(point.Position.X / Timeline.ActualWidth, 0, 1) * duration);
+            return;
+        }
+        var clip = ClipAt(point.Position);
+        Select(clip?.Id);
+        if (clip is null)
+        {
+            Timeline.CapturePointer(e.Pointer);
+            engine.Seek(TimeAt(point.Position.X));
+            return;
+        }
+        if (!clip.Trims)
+        {
+            return;
+        }
+        var scale = Timeline.ActualWidth / duration;
+        // On a narrow clip each handle takes at most a third, so that both stay in reach.
+        var grip = Math.Min(Grip, (clip.End - clip.Start) * scale / 3);
+        var left = point.Position.X - clip.Start * scale <= grip;
+        if ((left || clip.End * scale - point.Position.X <= grip) && Timeline.CapturePointer(e.Pointer))
+        {
+            var bar = Timeline.Children.OfType<Border>().First(b => ((Clip)b.Tag).Id == clip.Id);
+            dragged = (clip, left, left ? clip.Start : clip.End, bar);
+        }
+    }
+
+    private void TimelineMoved(object sender, PointerRoutedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(Timeline);
+        if (duration <= 0 || !point.Properties.IsLeftButtonPressed || Timeline.ActualWidth <= 0)
+        {
+            return;
+        }
+        if (dragged is var (clip, left, _, bar))
+        {
+            // The engine holds the edge to the same limits when it is dropped.
+            const double shortest = 0.04;
+            var time = left
+                ? Math.Max(clip.Low, Math.Min(TimeAt(point.Position.X), clip.End - shortest))
+                : Math.Min(clip.High, Math.Max(TimeAt(point.Position.X), clip.Start + shortest));
+            Place(bar, left ? time : clip.Start, left ? clip.End : time);
+            dragged = (clip, left, time, bar);
+        }
+        else if (Timeline.PointerCaptures?.Count > 0)
+        {
+            // Scrubbing, which began on an empty part.
+            engine.Seek(TimeAt(point.Position.X));
+        }
+    }
+
+    private void TimelineReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (dragged is var (clip, left, time, _))
+        {
+            dragged = null;
+            if (time != (left ? clip.Start : clip.End))
+            {
+                engine.TrimClip(clip.Id, left ? Trim.DragStart : Trim.DragEnd, time);
+            }
+        }
+        Timeline.ReleasePointerCaptures();
+    }
+
+    private void TimelineCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        // The drag was taken away: put the bar back.
+        if (dragged is not null)
+        {
+            dragged = null;
+            DrawTimeline();
         }
     }
 

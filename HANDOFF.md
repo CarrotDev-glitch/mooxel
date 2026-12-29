@@ -1,3 +1,21 @@
+# Latest: clip selection and trims (29 December 2026)
+- Added (`phase4-trim.patch`, applies after `phase4-timeline.patch`): click a clip to select it; drag its edges;
+  `[` `]` trim to the playhead; Q W ripple trim; Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z undo and redo; Esc clears.
+  The strip above the lanes moves the playhead without selecting.
+- Model: `mx-model/src/timeline.rs` (rows, limits, trims), `Edit::ClipRange` and `Edit::ClipShift`. The engine now
+  holds a `Session`, and mixes the sound again after each edit. `mx-render` reads rows through `Project::rows`.
+- **Edits are not saved.** Closing the app or opening a file loses them.
+- Differences from the HTML editor: a frozen clip keeps its frame when its start is trimmed (the editor changes
+  `vIn`); no snapping, box select, multi-select, roll, slip or slide yet.
+- Clips split from one another share a track for ripple and drag limits, but are still drawn on separate lanes.
+- The engine tests now run one at a time. **A guess** at the Windows CI access violation (two tests each made a
+  GPU device at once). Not reproduced; the CI log has not been seen.
+- Checked on Linux: fmt, clippy, 135 tests, `EngineCheck`, and the window's C# against stand-in types.
+  **Not run: Windows build, WinUI app** (so `[` `]` keys, pointer capture and drawing are untested).
+- Next: saving, snapping, then roll, slip and slide.
+
+---
+
 # Latest: read-only timeline (28 December 2026)
 - ca46bf0 on `phase3-media` (PR #4, open): Ubuntu CI passed; Windows CI failed with STATUS_ACCESS_VIOLATION in the
   `mx-engine` test process. Cause unknown, not addressed. Local build and owner's preview were fine.

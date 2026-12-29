@@ -44,6 +44,13 @@ impl Clock {
         }
     }
 
+    /// Plays `mix` from here on, after an edit.
+    pub fn set_mix(&self, mix: Arc<Stereo>) {
+        if let Self::Device(player) = self {
+            player.set_mix(mix);
+        }
+    }
+
     pub fn state(&self) -> State {
         match self {
             Self::Device(player) => player.state(),
