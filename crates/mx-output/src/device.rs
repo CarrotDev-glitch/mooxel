@@ -5,7 +5,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 use mx_audio::clock::{State, Transport};
 use mx_audio::Stereo;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 use std::time::Instant;
 
 struct Shared {
@@ -27,7 +28,25 @@ pub struct Player {
     name: Option<String>,
 }
 
+/// cpal keeps one device enumerator for the whole process, but closes COM on the thread that made it when that
+/// thread ends, and the next use then crashes. So make it on a thread that never ends, before anything else does.
+fn keep_com_open() {
+    static STARTED: Once = Once::new();
+    STARTED.call_once(|| {
+        let (ready, made) = channel();
+        std::thread::spawn(move || {
+            let _ = cpal::default_host().default_output_device();
+            let _ = ready.send(());
+            loop {
+                std::thread::park();
+            }
+        });
+        let _ = made.recv();
+    });
+}
+
 fn default_name() -> Option<String> {
+    keep_com_open();
     cpal::default_host().default_output_device()?.name().ok()
 }
 
@@ -59,6 +78,7 @@ fn stream<T: SizedSample + FromSample<f32>>(
 impl Player {
     /// Opens the default output device. Fails if there is none.
     pub fn open(transport: Transport, mix: Arc<Stereo>) -> Result<Self, String> {
+        keep_com_open();
         let device = cpal::default_host().default_output_device().ok_or("no sound output device")?;
         let supported = device.default_output_config().map_err(|e| e.to_string())?;
         let config = supported.config();
