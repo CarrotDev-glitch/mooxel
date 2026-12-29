@@ -1,3 +1,27 @@
+# Latest: slice 2 built (layer headers) (29 December 2026)
+
+## State
+- Branch `phase4-split`: `phase3-media` (`4a80377`) + slice 1 + slice 2, handed over as patches. Not pushed, no CI yet.
+- Linux: `cargo test --all` 152 passed, clippy `-D warnings` and fmt clean, release `mx-engine` and `EngineCheck` pass.
+- NOT compiled: the WinUI app (lane headers, rename dialog, locked clips not draggable). Windows CI or the owner's PC.
+- Slice 1 has no Windows test result from the owner yet.
+
+## Done
+- `Edit::Rename`, `Hide`, `Lock`, `Reorder` in `mx-model/src/headers.rs`, each for every clip of a track.
+  `mx_engine_layer` (`LayerOp` in `Engine.cs`). Clip lines are now `... keys hidden locked name`.
+- Locked (own or group) clips refuse trim, split and delete; a roll, slide or ripple trim touching one is refused.
+- Fixed: split and duplicate list the copy above its source in `state.t.k` (it was below).
+- Checked in the patched HTML editor after reload: names, hidden, locked, tree order and layer order match for
+  original, edited and split files. Not checked there: picture.
+
+## Known gaps
+- Ripple delete still moves later locked clips, as the HTML editor's `rippleShift` does.
+- Audio track locks in `p1.mtrk` are still not read.
+
+## Next: slice 3 (ruler, zoom, scroll, frame step, J K L, snap), see the list below.
+
+---
+
 # Latest: slice 1 built (split, delete, duplicate) (29 December 2026)
 
 ## State

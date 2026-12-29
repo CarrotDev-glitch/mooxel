@@ -45,6 +45,17 @@ public enum Trim : uint
     Slide,
 }
 
+public enum LayerOp : uint
+{
+    Rename,
+    Hide,
+    Show,
+    Lock,
+    Unlock,
+    Up,
+    Down,
+}
+
 /// <summary>The Rust engine (mx_engine). Playback runs on its own thread, so no call here waits for it.</summary>
 public sealed class Engine : IDisposable
 {
@@ -78,6 +89,8 @@ public sealed class Engine : IDisposable
     /// <summary>Splits at the playhead, deletes or duplicates the clip of a layer. An empty id splits every clip
     /// under the playhead.</summary>
     public void EditClip(string id, ClipOp how) => mx_engine_clip(Handle, id, (uint)how);
+    /// <summary>Renames, hides, locks or moves the track of a layer.</summary>
+    public void EditLayer(string id, LayerOp how, string name = "") => mx_engine_layer(Handle, id, (uint)how, name);
     public void Undo() => mx_engine_undo(Handle);
     public void Redo() => mx_engine_redo(Handle);
 
@@ -85,7 +98,7 @@ public sealed class Engine : IDisposable
     public void Save(string? path = null) => mx_engine_save(Handle, path);
 
     /// <summary>One line per clip, top layer first, with tabs between: id, lane, start, end, how far each edge can be
-    /// dragged, 1 if it can be trimmed (else 0), keyframe times with commas between, and name.</summary>
+    /// dragged, 1 if it can be trimmed (else 0), keyframe times with commas between, 1 if hidden, 1 if locked, and name.</summary>
     public string Clips()
     {
         var text = new byte[(int)mx_engine_clips(Handle, null, 0)];
@@ -115,6 +128,7 @@ public sealed class Engine : IDisposable
     [DllImport(Library)] private static extern nuint mx_engine_clips(IntPtr engine, byte[]? text, nuint length);
     [DllImport(Library)] private static extern void mx_engine_trim(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, uint how, double time);
     [DllImport(Library)] private static extern void mx_engine_clip(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, uint how);
+    [DllImport(Library)] private static extern void mx_engine_layer(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, uint how, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
     [DllImport(Library)] private static extern void mx_engine_undo(IntPtr engine);
     [DllImport(Library)] private static extern void mx_engine_redo(IntPtr engine);
     [DllImport(Library)] private static extern void mx_engine_save(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string? path);

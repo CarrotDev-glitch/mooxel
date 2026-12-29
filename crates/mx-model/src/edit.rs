@@ -2,7 +2,7 @@
 //! which also makes undo exact.
 use crate::timeline::{px, setting};
 use crate::view::{camel, BASE_PROPS};
-use crate::{clips, css, Command, Effect, Error, Format, Geometry, LayerId, Mask, Project, Row, ThreeD};
+use crate::{clips, css, headers, Command, Effect, Error, Format, Geometry, LayerId, Mask, Project, Row, ThreeD};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Number, Value};
 
@@ -81,6 +81,24 @@ pub enum Edit {
     /// Copy clips to the end of the selection.
     Duplicate {
         ids: Vec<LayerId>,
+    },
+    /// Rename the track of a clip.
+    Rename {
+        id: LayerId,
+        name: String,
+    },
+    Hide {
+        id: LayerId,
+        hidden: bool,
+    },
+    Lock {
+        id: LayerId,
+        locked: bool,
+    },
+    /// Move a track one place up or down.
+    Reorder {
+        id: LayerId,
+        up: bool,
     },
 }
 
@@ -488,6 +506,22 @@ impl Edit {
             }
             Edit::Duplicate { ids } => {
                 clips::duplicate(p, undo, ids)?;
+                Vec::new()
+            }
+            Edit::Rename { id, name } => {
+                headers::rename(p, undo, id, name)?;
+                Vec::new()
+            }
+            Edit::Hide { id, hidden } => {
+                headers::hide(p, undo, id, *hidden)?;
+                Vec::new()
+            }
+            Edit::Lock { id, locked } => {
+                headers::lock(p, undo, id, *locked)?;
+                Vec::new()
+            }
+            Edit::Reorder { id, up } => {
+                headers::reorder(p, undo, id, *up)?;
                 Vec::new()
             }
         })

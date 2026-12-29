@@ -46,12 +46,11 @@ fn share_keys(p: &Project, owner: &LayerId, keys: &BTreeMap<String, Vec<Key>>) -
 }
 
 fn flagged(p: &Project, id: &LayerId) -> bool {
-    p.layer(id).is_some_and(|l| l.extra.get("cls") == Some(&Value::Bool(true)))
-        || p.state("t", &LayerId("m".into())).and_then(|m| m.get(&id.0)?.get("locked")) == Some(&Value::Bool(true))
+    p.layer(id).is_some_and(|l| l.extra.get("cls") == Some(&Value::Bool(true))) || crate::headers::panel_flag(p, &id.0, "locked", true)
 }
 
 /// Locked itself or, for sound, through the first clip of its track.
-fn locked(p: &Project, id: &LayerId) -> bool {
+pub(crate) fn locked(p: &Project, id: &LayerId) -> bool {
     let sound = p.av_data(id).is_some() && p.layer(id).is_some_and(|l| l.extra["media"]["kind"] == "audio");
     flagged(p, id) || (sound && flagged(p, &LayerId(p.track(id))))
 }
@@ -175,7 +174,18 @@ fn duplicate_layer(p: &mut Project, undo: &mut Vec<Command>, id: &LayerId) -> Re
         layer: Box::new(layer),
     };
     run(p, undo, vec![add])?;
-    rewrite_doc(p, undo, |doc| copy_refs(doc, &id.0, &to.0))?;
+    rewrite_doc(p, undo, |doc| {
+        copy_refs(doc, &id.0, &to.0);
+        let lists = doc.pointer_mut("/t/k").and_then(Value::as_object_mut);
+        for list in lists.into_iter().flat_map(Map::values_mut).filter_map(Value::as_array_mut) {
+            let find = |x: &str| list.iter().position(|v| v == x);
+            if let (Some(a), Some(b)) = (find(&id.0), find(&to.0)) {
+                if a < b {
+                    list.swap(a, b);
+                }
+            }
+        }
+    })?;
     // The editor deletes layers that `state.v` does not list.
     let listed = p.state("v", &LayerId("d".into())).is_some();
     if listed && p.state("v", &LayerId("d".into())).and_then(|d| d.get(&to.0)).is_none() {
@@ -209,7 +219,7 @@ pub(crate) fn split(p: &mut Project, undo: &mut Vec<Command>, ids: &[LayerId], a
     let rows = p.rows();
     let wanted: Vec<LayerId> = if ids.is_empty() {
         let all = p.layers.iter().map(|l| l.id.clone());
-        all.filter(|i| i.0 != BACKGROUND && rows.get(i).is_some_and(|r| inside(*r, at)))
+        all.filter(|i| i.0 != BACKGROUND && !locked(p, i) && rows.get(i).is_some_and(|r| inside(*r, at)))
             .collect()
     } else {
         ids.to_vec()
@@ -220,8 +230,11 @@ pub(crate) fn split(p: &mut Project, undo: &mut Vec<Command>, ids: &[LayerId], a
         if !inside(row, at) {
             continue;
         }
-        if locked(p, id) && p.layer(id).is_some_and(|l| l.extra["media"]["kind"] == "audio") {
-            return Err(Error::Invalid("The track is locked."));
+        if locked(p, id) {
+            let sound = p
+                .layer(id)
+                .is_some_and(|l| l.extra.get("media").is_some_and(|m| m["kind"] == "audio"));
+            return Err(Error::Invalid(if sound { "The track is locked." } else { "The clip is locked." }));
         }
         let footage = p.av_data(id).filter(|d| d["vFreeze"] != "1").map(|d| {
             let speed = setting(d, "vSpeed").filter(|s| *s != 0.0).unwrap_or(1.0);

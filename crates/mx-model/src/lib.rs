@@ -5,6 +5,7 @@ mod command;
 mod css;
 pub mod easing;
 mod edit;
+mod headers;
 mod history;
 mod project;
 pub mod sample;

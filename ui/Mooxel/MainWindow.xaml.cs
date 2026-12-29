@@ -52,7 +52,7 @@ public sealed partial class MainWindow : Window
     private const double Snap = 7;
 
     private sealed record Clip(string Id, int Lane, double Start, double End, double Low, double High, bool Trims,
-        double[] Keys, string Name)
+        double[] Keys, bool Hidden, bool Locked, string Name)
     {
         public static Clip Parse(string line)
         {
@@ -61,7 +61,7 @@ public sealed partial class MainWindow : Window
             var keys = p[7].Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(k => double.Parse(k, CultureInfo.InvariantCulture)).ToArray();
             return new Clip(p[0], int.Parse(p[1], CultureInfo.InvariantCulture), Number(2), Number(3), Number(4),
-                Number(5), p[6] == "1", keys, p[8]);
+                Number(5), p[6] == "1", keys, p[8] == "1", p[9] == "1", p[10]);
         }
     }
 
@@ -262,6 +262,7 @@ public sealed partial class MainWindow : Window
     private void DrawTimeline()
     {
         Timeline.Children.Clear();
+        DrawHeaders();
         Timeline.Height = Ruler + (clips.Length == 0 ? 0 : clips.Max(c => c.Lane) + 1) * Lane;
         if (duration <= 0)
         {
@@ -280,6 +281,7 @@ public sealed partial class MainWindow : Window
                 // The frame marks the selected clip; its thick sides are the handles.
                 BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.DeepSkyBlue),
                 BorderThickness = chosen ? new Thickness(4, 2, 4, 2) : new Thickness(0),
+                Opacity = clip.Hidden ? 0.4 : 1,
                 Child = new TextBlock { Text = clip.Name, FontSize = 12, Margin = new Thickness(6, 1, 6, 0) },
                 Tag = clip,
             };
@@ -289,6 +291,89 @@ public sealed partial class MainWindow : Window
         }
         playhead.Height = Timeline.Height;
         Timeline.Children.Add(playhead);
+    }
+
+    /// <summary>One header for each lane, from the top clip of its track.</summary>
+    private void DrawHeaders()
+    {
+        Headers.Children.Clear();
+        Headers.Height = Ruler + (clips.Length == 0 ? 0 : clips.Max(c => c.Lane) + 1) * Lane;
+        foreach (var clip in clips.DistinctBy(c => c.Lane))
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Height = Lane - 4 };
+            var name = new TextBlock
+            {
+                Text = clip.Name,
+                Width = 92,
+                FontSize = 12,
+                Padding = new Thickness(6, 3, 4, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Opacity = clip.Hidden ? 0.4 : 1,
+            };
+            ToolTipService.SetToolTip(name, "Double-click to rename");
+            name.DoubleTapped += (_, _) => Rename(clip);
+            row.Children.Add(name);
+            // Glyphs of Segoe Fluent Icons: eye or crossed eye, closed or open lock, up, down.
+            Add(clip.Hidden ? "\uED1A" : "\uE7B3", clip.Hidden ? "Show" : "Hide", clip.Hidden ? LayerOp.Show : LayerOp.Hide);
+            Add(clip.Locked ? "\uE72E" : "\uE785", clip.Locked ? "Unlock" : "Lock", clip.Locked ? LayerOp.Unlock : LayerOp.Lock);
+            Add("\uE70E", "Move up", LayerOp.Up);
+            Add("\uE70D", "Move down", LayerOp.Down);
+            Canvas.SetTop(row, Ruler + clip.Lane * Lane + 2);
+            Headers.Children.Add(row);
+
+            void Add(string glyph, string tip, LayerOp how)
+            {
+                var button = new Button
+                {
+                    Content = new FontIcon { Glyph = glyph, FontSize = 11 },
+                    Width = 30,
+                    Height = Lane - 4,
+                    MinWidth = 0,
+                    MinHeight = 0,
+                    Padding = new Thickness(0),
+                    IsTabStop = false,
+                    AllowFocusOnInteraction = false,
+                };
+                ToolTipService.SetToolTip(button, tip);
+                button.Click += (_, _) => engine.EditLayer(clip.Id, how);
+                row.Children.Add(button);
+            }
+        }
+    }
+
+    private async void Rename(Clip clip)
+    {
+        if (asking)
+        {
+            return;
+        }
+        asking = true;
+        try
+        {
+            var box = new TextBox { Text = clip.Name };
+            box.SelectAll();
+            var question = new ContentDialog
+            {
+                XamlRoot = Root.XamlRoot,
+                Title = "Rename layer",
+                Content = box,
+                PrimaryButtonText = "Rename",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            if (await question.ShowAsync() == ContentDialogResult.Primary && box.Text != clip.Name)
+            {
+                engine.EditLayer(clip.Id, LayerOp.Rename, box.Text);
+            }
+        }
+        catch (Exception error)
+        {
+            Note.Text = error.Message;
+        }
+        finally
+        {
+            asking = false;
+        }
     }
 
     private void Place(Border bar, double start, double end)
@@ -335,7 +420,7 @@ public sealed partial class MainWindow : Window
             engine.Seek(TimeAt(point.Position.X));
             return;
         }
-        if (!clip.Trims || !Timeline.CapturePointer(e.Pointer))
+        if (!clip.Trims || clip.Locked || !Timeline.CapturePointer(e.Pointer))
         {
             return;
         }

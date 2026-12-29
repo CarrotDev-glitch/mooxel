@@ -159,11 +159,33 @@ impl Project {
     /// The command that does `trim`, or `None` if it would change nothing. `source` gives the length of a
     /// layer's file, where known.
     pub fn trim(&self, id: &LayerId, trim: Trim, source: &dyn Fn(&LayerId) -> Option<f64>) -> Result<Option<Command>, Error> {
+        let command = self.trim_any(id, trim, source)?;
+        // A roll, slide or ripple also changes neighbours.
+        if command.as_ref().is_some_and(|c| self.touches_locked(c)) {
+            return Err(Error::Invalid("A clip this would change is locked."));
+        }
+        Ok(command)
+    }
+
+    fn touches_locked(&self, command: &Command) -> bool {
+        match command {
+            Command::Batch(all) => all.iter().any(|c| self.touches_locked(c)),
+            Command::Edit(
+                Edit::ClipRange { id, .. } | Edit::ClipShift { id, .. } | Edit::ClipSlip { id, .. } | Edit::MediaData { id, .. },
+            ) => crate::clips::locked(self, id),
+            _ => false,
+        }
+    }
+
+    fn trim_any(&self, id: &LayerId, trim: Trim, source: &dyn Fn(&LayerId) -> Option<f64>) -> Result<Option<Command>, Error> {
         const OUTSIDE: Error = Error::Invalid("Move the playhead inside the clip.");
         let row = *self
             .rows()
             .get(id)
             .ok_or(Error::Invalid("This layer has no clip on the timeline."))?;
+        if crate::clips::locked(self, id) {
+            return Err(Error::Invalid("The clip is locked."));
+        }
         let limit = self.drag_limits(id, source(id)).unwrap_or(row);
         let next = self
             .beside(id)

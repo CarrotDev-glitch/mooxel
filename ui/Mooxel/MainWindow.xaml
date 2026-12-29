@@ -33,9 +33,16 @@
         </Grid>
 
         <ScrollViewer Grid.Row="2" MaxHeight="168" Margin="12,0,12,8">
-            <Canvas x:Name="Timeline" Background="#FF1C1C1C" SizeChanged="TimelineSizeChanged"
+            <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="220" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Canvas x:Name="Headers" Background="#FF242424" VerticalAlignment="Top" />
+            <Canvas x:Name="Timeline" Grid.Column="1" Background="#FF1C1C1C" SizeChanged="TimelineSizeChanged"
                     PointerPressed="TimelinePressed" PointerMoved="TimelineMoved" PointerReleased="TimelineReleased"
                     PointerCaptureLost="TimelineCaptureLost" />
+            </Grid>
         </ScrollViewer>
 
         <TextBlock x:Name="Note" Grid.Row="3" Margin="12,0,12,8" TextWrapping="Wrap" MaxLines="3" Opacity="0.7" />

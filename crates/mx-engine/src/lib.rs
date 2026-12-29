@@ -18,6 +18,7 @@ pub(crate) enum Command {
     Area(u32, u32),
     Trim(String, u32, f64),
     Clip(String, u32),
+    Layer(String, u32, String),
     Undo,
     Redo,
     /// To this file, or with `None` to the one the project came from.
@@ -195,6 +196,20 @@ pub unsafe extern "C" fn mx_engine_clip(engine: *const Engine, id: *const c_char
     };
     if let Ok(id) = CStr::from_ptr(id).to_str() {
         engine.send(Command::Clip(id.into(), how));
+    }
+}
+
+/// Changes the track of a layer. `how`: 0 rename to `name`, 1 hide, 2 show, 3 lock, 4 unlock, 5 up, 6 down.
+///
+/// # Safety
+/// `engine` must come from `mx_engine_new`; `id` and `name` must be NUL-terminated UTF-8 strings or null.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_layer(engine: *const Engine, id: *const c_char, how: u32, name: *const c_char) {
+    let (Some(engine), false, false) = (engine.as_ref(), id.is_null(), name.is_null()) else {
+        return;
+    };
+    if let (Ok(id), Ok(name)) = (CStr::from_ptr(id).to_str(), CStr::from_ptr(name).to_str()) {
+        engine.send(Command::Layer(id.into(), how, name.into()));
     }
 }
 
@@ -387,7 +402,7 @@ mod tests {
         let opened = wait(engine, "opened", |s| s.busy == 0 && s.frame > 0);
         assert_eq!((opened.playing, opened.has_file), (0, 0));
         assert!(message(engine).starts_with("Preparing"), "{}", message(engine));
-        assert_eq!(clips(engine), "v0\t0\t0.000\t60.000\t0.000\t60.000\t1\t\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t0.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv0\n");
         // Ask only after the open state has made the proxy wait explicit.
         unsafe { mx_engine_play_pause(engine) };
         let blocked = wait(engine, "blocked", |s| s.playing == 0);
@@ -402,17 +417,17 @@ mod tests {
         // `[` at the playhead, then a dragged right edge.
         unsafe { mx_engine_trim(engine, v0.as_ptr(), 0, 0.0) };
         wait(engine, "trim", |s| s.revision == before.revision + 1 && s.frame > before.frame);
-        assert_eq!(clips(engine), "v0\t0\t1.000\t60.000\t0.000\t60.000\t1\t\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t1.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv0\n");
         unsafe { mx_engine_trim(engine, v0.as_ptr(), 5, 59.0) };
         wait(engine, "drag", |s| s.revision == before.revision + 2);
-        assert_eq!(clips(engine), "v0\t0\t1.000\t59.000\t0.000\t60.000\t1\t\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t1.000\t59.000\t0.000\t60.000\t1\t\t0\t0\tv0\n");
         unsafe { mx_engine_undo(engine) };
         unsafe { mx_engine_undo(engine) };
         wait(engine, "undo", |s| s.revision == before.revision + 4);
-        assert_eq!(clips(engine), "v0\t0\t0.000\t60.000\t0.000\t60.000\t1\t\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t0.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv0\n");
         unsafe { mx_engine_redo(engine) };
         wait(engine, "redo", |s| s.revision == before.revision + 5);
-        assert_eq!(clips(engine), "v0\t0\t1.000\t60.000\t0.000\t60.000\t1\t\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t1.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv0\n");
         // What cannot be done is said, and changes nothing.
         unsafe { mx_engine_redo(engine) };
         unsafe { mx_engine_redo(engine) };
@@ -424,7 +439,7 @@ mod tests {
         let saved = wait(engine, "save", |s| s.saves == 1 && s.unsaved == 0 && s.has_file == 1);
         unsafe { mx_engine_open(engine, name.as_ptr()) };
         wait(engine, "reopened", |s| s.busy == 0 && s.revision == saved.revision + 1);
-        assert_eq!(clips(engine), "v0\t0\t1.000\t59.000\t0.000\t60.000\t1\t\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t1.000\t59.000\t0.000\t60.000\t1\t\t0\t0\tv0\n");
         unsafe { mx_engine_free(engine) };
         std::fs::remove_dir_all(folder).unwrap();
     }
@@ -488,7 +503,7 @@ mod tests {
         unsafe { mx_engine_open(engine, name(&other).as_ptr()) };
         wait(engine, "reopened", |s| s.busy == 0 && s.revision == 7);
         assert_eq!(clips(engine), before);
-        assert_eq!(before, "a\t0\t0.000\t2.000\t0.000\t10.000\t1\t\ta\n");
+        assert_eq!(before, "a\t0\t0.000\t2.000\t0.000\t10.000\t1\t\t0\t0\ta\n");
 
         // A duplicate shares the track; splitting and deleting the copy with its gap leave the first clip.
         unsafe { mx_engine_clip(engine, a.as_ptr(), 3) };

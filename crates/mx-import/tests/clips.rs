@@ -62,7 +62,7 @@ fn split_cuts_the_footage_and_writes_every_copy() {
         (&second["s"], &second["op"], &second["r"]),
         (&json!("el-new-1"), &json!("1"), &json!([3, 5.24]))
     );
-    assert_eq!(state["t"]["k"]["root"], json!(["el-new-1", "el-new-2"]));
+    assert_eq!(state["t"]["k"]["root"], json!(["el-new-2", "el-new-1"]));
     assert_eq!(state["t"]["m"]["el-new-2"]["id"], "el-new-2");
     assert_eq!(state["b"]["el-new-2"], state["b"]["el-new-1"]);
     assert_eq!(out["doc"]["p1"]["trk"]["el-new-2"], json!({"mute": false, "solo": false}));

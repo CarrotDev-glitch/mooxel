@@ -187,7 +187,14 @@ fn timeline(open: &Open) -> String {
         let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
         let (id, name) = (clean(&layer.id.0), clean(layer.name.as_deref().unwrap_or(&layer.id.0)));
         let trims = u8::from(row.is_some());
-        format!("{id}\t{lane}\t{start:.3}\t{end:.3}\t{low:.3}\t{high:.3}\t{trims}\t{keys}\t{name}\n")
+        let flag = |key: &str| {
+            project
+                .state("t", &LayerId("m".into()))
+                .and_then(|m| m.get(&layer.id.0)?.get(key)?.as_bool())
+        };
+        let hidden = u8::from(flag("visible") == Some(false));
+        let locked = u8::from(flag("locked") == Some(true));
+        format!("{id}\t{lane}\t{start:.3}\t{end:.3}\t{low:.3}\t{high:.3}\t{trims}\t{keys}\t{hidden}\t{locked}\t{name}\n")
     };
     project.layers.iter().rev().map(line).collect()
 }
@@ -237,6 +244,21 @@ fn clip(open: &mut Open, id: String, how: u32) -> Result<(), Error> {
         1 | 2 => Edit::Delete { ids, ripple: how == 2 },
         3 => Edit::Duplicate { ids },
         _ => return Err(Error::Invalid("Unknown clip operation.")),
+    };
+    open.session.execute(Change::Edit(edit))?;
+    open.versions.edit();
+    Ok(())
+}
+
+/// `how` as in `mx_engine_layer`.
+fn layer(open: &mut Open, id: String, how: u32, name: String) -> Result<(), Error> {
+    let id = LayerId(id);
+    let edit = match how {
+        0 => Edit::Rename { id, name },
+        1 | 2 => Edit::Hide { id, hidden: how == 1 },
+        3 | 4 => Edit::Lock { id, locked: how == 3 },
+        5 | 6 => Edit::Reorder { id, up: how == 5 },
+        _ => return Err(Error::Invalid("Unknown layer operation.")),
     };
     open.session.execute(Change::Edit(edit))?;
     open.versions.edit();
@@ -416,6 +438,14 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                 Command::Clip(id, how) => {
                     if let Some(open) = &mut current {
                         match clip(open, id, how) {
+                            Ok(()) => edited(open, shared),
+                            Err(why) => lock(shared).say(refusal(why)),
+                        }
+                    }
+                }
+                Command::Layer(id, how, name) => {
+                    if let Some(open) = &mut current {
+                        match layer(open, id, how, name) {
                             Ok(()) => edited(open, shared),
                             Err(why) => lock(shared).say(refusal(why)),
                         }
