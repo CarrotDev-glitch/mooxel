@@ -38,21 +38,22 @@
             <TextBlock x:Name="Clock" Grid.Column="4" Text="0.00 / 0.00 s" VerticalAlignment="Center" />
         </Grid>
 
-        <Grid Grid.Row="2" Margin="12,0,12,8">
+        <!-- The backgrounds let the wheel be heard over the empty parts too. -->
+        <Grid Grid.Row="2" Margin="12,0,12,8" Background="Transparent" PointerWheelChanged="TimelineWheel">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <ScrollViewer MaxHeight="168">
-            <Grid>
+            <Grid MinHeight="120" Background="#FF1C1C1C" PointerWheelChanged="TimelineWheel">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="220" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Canvas x:Name="Headers" Background="#FF242424" VerticalAlignment="Top" />
-            <Canvas x:Name="Timeline" Grid.Column="1" Background="#FF1C1C1C" SizeChanged="TimelineSizeChanged"
+            <Canvas x:Name="Timeline" Grid.Column="1" Background="#FF1C1C1C" VerticalAlignment="Top" SizeChanged="TimelineSizeChanged"
                     PointerPressed="TimelinePressed" PointerMoved="TimelineMoved" PointerReleased="TimelineReleased"
-                    PointerCaptureLost="TimelineCaptureLost" PointerWheelChanged="TimelineWheel" />
+                    PointerCaptureLost="TimelineCaptureLost" />
             </Grid>
         </ScrollViewer>
         <ScrollBar x:Name="Scroll" Grid.Row="1" Margin="220,0,0,0" Orientation="Horizontal" IndicatorMode="MouseIndicator"

@@ -1,3 +1,10 @@
+# Latest: Ctrl+wheel over the whole timeline (29 December 2026)
+
+- Ctrl+wheel was heard only over the lanes canvas. Now over the layer names, the space under the lanes and the
+  scrollbar too, with a bigger step. One commit, as a patch. Not built or run on Windows.
+
+---
+
 # Latest: blurry window and dialogs (29 December 2026)
 
 - Owner's screenshot: app and Open dialog blurred. Added `ui/Mooxel/app.manifest` (PerMonitorV2), one commit, as a

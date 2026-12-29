@@ -98,7 +98,9 @@ public sealed partial class MainWindow
         var turn = point.Properties.MouseWheelDelta / 120.0;
         if (e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control))
         {
-            Zoom(Math.Pow(1.25, turn), TimeAt(point.Position.X));
+            // Around the time under the pointer; over the layer names, around the left edge. A touchpad turns by
+            // parts of a notch, so it zooms smoothly.
+            Zoom(Math.Pow(1.4, turn), TimeAt(Math.Max(0, point.Position.X)));
         }
         else if (gesture is null && (e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift) || point.Properties.IsHorizontalMouseWheel))
         {
