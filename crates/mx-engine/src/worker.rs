@@ -13,7 +13,7 @@ use mx_render::Gpu;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const FPS: f64 = 30.0;
@@ -306,8 +306,18 @@ fn frame(gpu: &Gpu, open: &mut Open, area: (u32, u32), elapsed: f64, shared: &Mu
     Ok(())
 }
 
+/// One device for the whole process, kept until it exits.
+fn shared_gpu() -> Result<&'static Gpu, String> {
+    static GPU: OnceLock<Gpu> = OnceLock::new();
+    if let Some(gpu) = GPU.get() {
+        return Ok(gpu);
+    }
+    let gpu = Gpu::new()?;
+    Ok(GPU.get_or_init(|| gpu))
+}
+
 pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
-    let gpu = match Gpu::new() {
+    let gpu = match shared_gpu() {
         Ok(gpu) => gpu,
         Err(why) => {
             let mut shared = lock(shared);
@@ -440,7 +450,7 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                 lock(shared).say(format!("Sound: {why}"));
             }
         }
-        if let Err(why) = frame(&gpu, open, area, elapsed, shared) {
+        if let Err(why) = frame(gpu, open, area, elapsed, shared) {
             lock(shared).say(why);
             // The same frame would fail again, so wait for the next command. The project stays, to be saved.
             open.stuck = true;
