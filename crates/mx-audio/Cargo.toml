@@ -1,0 +1,12 @@
+[package]
+name = "mx-audio"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mx-model = { path = "../mx-model" }
+mx-render = { path = "../mx-render" }
+serde_json.workspace = true
+
+[dev-dependencies]
+mx-import = { path = "../mx-import" }

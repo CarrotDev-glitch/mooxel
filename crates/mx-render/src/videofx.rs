@@ -1,6 +1,7 @@
 //! A clip's video effect stack (`data-vFx`): key, effects with their regions, then the clip transform.
 //! The stabiliser and automatic rolling-shutter correction need the tracker (Phases 8 and 9) and are not done.
 
+use crate::pass::Image;
 use crate::{Frame, Gpu};
 use serde_json::Value;
 
@@ -230,29 +231,34 @@ pub enum Part {
 }
 
 impl Gpu {
-    fn videofx(&self, frame: &Frame, mask: &Frame, p: &[f32; PARAMS]) -> Result<Frame, String> {
+    fn videofx(&self, frame: &Image, mask: &Image, p: &[f32; PARAMS]) -> Result<Image, String> {
         let kind = p[0] as usize;
         // Only the effects read the region mask; the key stages and the transform take the frame alone.
-        let inputs: &[&Frame] = if (3..=14).contains(&kind) { &[frame, mask] } else { &[frame] };
-        self.pass(SHADERS[kind], frame.width, frame.height, inputs, &[p])
+        let inputs: &[&Image] = if (3..=14).contains(&kind) { &[frame, mask] } else { &[frame] };
+        self.run(SHADERS[kind], frame.width, frame.height, inputs, &[p])
     }
 
     /// Runs one part of a stack at source time `t`. `layer_mask` is the clip's mask coverage, for effects whose
     /// region is the layer mask.
     pub fn video_effects(&self, frame: &Frame, stack: &Value, t: f64, part: Part, layer_mask: Option<&Frame>) -> Result<Frame, String> {
-        let mut current = Frame {
-            width: frame.width,
-            height: frame.height,
-            rgba: frame.rgba.clone(),
-        };
+        let mask = layer_mask.map(|m| self.upload(m)).transpose()?;
+        let out = self.video_effects_image(&self.upload(frame)?, stack, t, part, mask.as_ref())?;
+        self.download(&out)
+    }
+
+    pub(crate) fn video_effects_image(
+        &self,
+        frame: &Image,
+        stack: &Value,
+        t: f64,
+        part: Part,
+        layer_mask: Option<&Image>,
+    ) -> Result<Image, String> {
+        let mut current = frame.clone();
         if !on(stack) {
             return Ok(current);
         }
-        let white = Frame {
-            width: 1,
-            height: 1,
-            rgba: vec![255; 4],
-        };
+        let white = self.cleared(1, 1, [255; 4])?;
         let mask = layer_mask.unwrap_or(&white);
         if part == Part::Key {
             let key = &stack["key"];

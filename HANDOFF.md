@@ -1,4 +1,673 @@
-# Mooxel port: Phase 2 handoff (27 December 2026, review finished)
+# Latest: Inspector + Timeline research; NO CODE CHANGED (29 December 2026)
+
+## Next session: start here
+**Do not audit again. Do not re-read the whole code or HTML editor. This entry is the map. Start writing slice 1.**
+The owner is short on tokens: build one slice, test, commit, hand over its patch, then start the next.
+Owner's request: "Complete all of Inspector and Timeline", no mistakes.
+
+## State
+- Base: `phase3-media` at `d9616a4` (same as package `_33` `repo/`). This entry is the only change on top.
+- PR #4 into `main` open, not merged (from the last handoff, not re-checked). `main` is `1f2de7f`.
+- CI on `d9616a4`, last seen: one Ubuntu job passed, other jobs incl. Windows still running. `c50a84c`: not read.
+- Linux, this base: build OK, `cargo test --all` 142 passed. Clippy, fmt, `EngineCheck` not run this session.
+
+## Sandbox setup (worked)
+    apt-get update
+    apt-get install -y rustc-1.97 cargo-1.97 rust-1.97-clippy rustfmt-1.97 mesa-vulkan-drivers libvulkan1 dotnet-sdk-10.0 libasound2-dev pkg-config
+    export PATH=/usr/lib/rust-1.97/bin:$PATH MOOXEL_REQUIRE_FFMPEG=1     # ffmpeg already installed
+    timeout 290 cargo build --all-targets > /tmp/build.log 2>&1          # 1 core: run again until it finishes
+    timeout 290 cargo test --all --no-fail-fast > /tmp/test.log 2>&1
+- NuGet is blocked, so WinUI cannot compile here; Windows CI is the real check. PyPI wheels `winui3-Microsoft.UI.Xaml`
+  (`.Controls`, `.Input`, `.Controls.Primitives`) download with `pip download --no-deps --only-binary=:all:
+  --platform win_amd64 --python-version 3.12`. Not opened: that they hold usable type stubs is unconfirmed.
+- HTML editor runs headless: copy `kit/tests/golden/app-original.html`; Playwright at
+  `/usr/local/lib/node_modules_global/playwright`, args `--use-gl=angle --use-angle=swiftshader
+  --enable-unsafe-swiftshader --allow-file-access-from-files`; abort http requests; wait for `window.MFTemplates`;
+  `MFTemplates.loadStrict(json)`; mouse-click a `.scene-el` to fill the inspector (`MF.select` does not).
+- Round trip of a saved `mooxel.project` (never done): `app-original.html` opens only templates. Inject
+  `kit/editor-save-fix/save.js`, call `_mfAutosave.openText(text)`, reload.
+
+## Code map
+- `mx-model/command.rs`: `Command` (AddLayer, RemoveLayer, MoveLayer, SetName, SetField, SetKeys, SetPath, Batch);
+  `apply` returns the inverse. `SetPath` is internal (`check_public` refuses it), so new operations go in `Edit`.
+- `mx-model/edit.rs`: `Edit` = Geometry, Style, Text, Effects, Masks, Blend, ThreeD, MediaData (refuses
+  vIn/vOut/vAnchor), ClipRange, ClipShift, ClipSlip. Helpers `data_writes`, `style_writes`, `media_data`,
+  `row_write`, `clip_shift`, `MIRRORS`. Typed edits write all copies.
+- `mx-model/timeline.rs`: `rows()` (EMPTY for templates: no trimmable clips), `track()` (`segOf`), `drag_limits`,
+  `trim()`, test helper `project()`. `view.rs`: geometry, style, effects, masks, blend, data_attr.
+  `history.rs`: `Session`. `css.rs`: `declarations`, `set`, `check`.
+- `mx-import/src/lib.rs` `export`: `register_new_layers` adds only `state.v` and `state.x` for new layers. It does
+  NOT add `state.c`, `b`, `t`, `k.dp`, `g` or `p1.*`; new operations must write them. `prune` removes only ids
+  present at import, so delete must remove state itself (layers made by split would be missed).
+- `mx-engine/lib.rs`: C functions, `Status` (mirrored in `Engine.cs`), clip lines
+  `id lane start end low high trims keys name` (tabs). `worker.rs`: command loop, `Versions`, `trim()`, `edited()`,
+  `timeline()`, `refusal()`. A new call needs: `Command` + extern fn, worker arm, `Engine.cs` DllImport,
+  `ui/EngineCheck/Program.cs`.
+- `ui/Mooxel`: `MainWindow.xaml` (rows: preview, transport, timeline, note), `MainWindow.xaml.cs` (`Clip.Parse`,
+  `DrawTimeline`, pointer handlers, `Snapped`, `Shortcut`, `Save`/`Keep`). WindowsAppSDK 2.7.2. No `app.manifest`.
+
+## Renderer (`mx-render/src/scene.rs`, `scene/content.rs`)
+- Keys read: `posX posY width height` (% of artboard), `rotation` (deg), `scale`, `opacity` (%), `blend`.
+  Keyed rotation or scale replaces the whole CSS transform with rotate + scale.
+- Artboard px: 16:9 560x315, 1:1 400x400, 9:16 220x391, 4:5 320x400; template `canvas.ref`.
+- Hidden when `state.t.m[id].visible == false`; solo from `p1.trk`. Order: layer array, stable sort by `z-index`.
+- NOT drawn: text, button, icon, model3d, group, comp, fx. So Typography edits would not show (Phase 6).
+- Fill: `background-image` gradient, else `background`, else `background-color`; `border`; `border-radius`.
+  Path shapes (`data-mfPath`) take fill/stroke from the `.mf-shape-fill` / `.mf-shape-stroke` markup in `html`
+  (templates: `path`, `stroke`), so CSS background/border edits do not affect mooxel.project path shapes.
+
+## Project state shapes (`mooxel.project`, seen in `mx-import/tests/data/video.mooxel.json`)
+- `state.c`: `[{id:"row-bg",left:"0px",width:"1380px"},{id:"row-<id>",left,width}]`
+- `state.b[id]`: `{left,top,width,height,transform,opacity,translate}`
+- `state.t`: `{m:{id:{id,kind:"layer",type,visible,locked,renamed,name}}, k:{root:[ids],id:[]}, p:{id:"root"}}`
+- `state.v`: `{ids:[..], d:{id:{m:{vMuted,vAnchor,vIn,vOut,vLoop}, s:segOf, op, r:[in,out]}}}`
+- `state.k.dp[id]: ""`; `state.s[id]` keys; `p1.trk[id]: {mute,solo}`; `p1.markers`; `p1.io: {in,out}`
+- Lock is also layer `cls: true` and class `mf-locked`. New layer ids are `el-new-N`.
+
+## HTML editor behaviour (line numbers in `app-original.html`)
+- Split (`splitClip` 14523): refuse within 0.04 s of an edge. Copy goes right after the original, gets the keys,
+  name without " Copy", `data.segOf` = original's segOf or id, `data.mfOp="1"`. Video/audio:
+  `mid = vIn + max(0, t - vAnchor) * vSpeed`; first `vOut = max(vIn+0.05, mid)`; second `vIn = mid, vAnchor = t`;
+  remove `vFadeOut,vTrOut` from the first, `vFadeIn,vTrIn` from the second. Rows `[in,t]`, `[t,out]`.
+  S splits the selected clips, else every clip under the playhead except the background.
+- Delete (`deleteClips`, after 14600): skips locked. Ripple: merge the deleted ranges, last first, move EVERY clip
+  on all tracks starting at or after each range end back by its length, with `vAnchor` and ALL their keys.
+- Duplicate (`duplicateClips`): paste at the selection's latest end, same track (`segOf` = root), keys inside
+  [in,out] copied and shifted (`dupKeysInto` adds boundary keys); lengthens the project if needed.
+- Freeze (`freezeFrame`, 2 s): split, third layer `vFreeze=1, vIn=srcT, vOut=srcT+0.05, vAnchor=t, vSpeed=1,
+  vMuted=1, vLoop=1`, no fades; later clips ripple by 2 s. Detach audio: new audio layer copying
+  `vIn vOut vSpeed vVol vLoop vAnchor vFadeIn vFadeOut`; video gets `vMuted=1, vDetached=1`.
+- `p1` collector 39366. Marker fields not read (popup at 39198: name, length).
+
+## Inspector in the HTML editor
+- Shape: Transform (X Y W H %, aspect link, rotation, scale; keyframe diamond each); Shape (radius px, per-corner);
+  Appearance (opacity slider+key, Shadow None/Soft/Hard, Glow None/Subtle/Strong, blend+key); Fill & outline
+  (Gradient/Solid/None, colour, outline None/Solid/Dashed/Dotted, width, colour); Extra fills & strokes; Motion path;
+  Masks; Track Matte; Light Options.
+- Text: Typography (font, weight, size, width, leading, tracking, word, align, style, case, features, box,
+  vertical, paragraph, indent, colour, opacity, swatches, gradient/outline/shadow/highlight), then as above.
+- Video/audio inspector: NOT captured (`_mfVidInspect`).
+- Keyable: `posX posY width height rotation scale opacity` (32486). Effect params: editing a keyed one sets a key
+  at the playhead (same for transform assumed, not read).
+- Shadow/glow (22123, 22313) are layer effects `{u,id,on,p}` in `data-mfx`; `Edit::Effects` already writes them.
+  shadow soft `{o:35,dir:90,d:24,bl:45}`, hard `{o:80,dir:45,d:14,bl:0}`, colour `#000000`;
+  glow subtle `{r:25,i:55}`, strong `{r:60,i:95}`, colour `#8FB0FF`. None removes the effect and its keys;
+  a preset clears that effect's keys; other values show as Custom. New `u`: any unique string.
+  Fields: offset X/Y = cos/sin(dir)*d*0.5 (±50), blur = bl*0.5; glow radius = r*0.6 (0..60), intensity.
+- Fill (10623-10960): `none`; solid hex; `linear-gradient(135deg, #a, #b)`, or with `rgba() p%` stops (2 to 8).
+  Defaults `#FF4D6D #8B5CF6`, 135, radius 16. Radius `Rpx` or `tl tr br bl`. Border `none` or `Wpx style colour`,
+  width 0..60, turning on sets 2. Saved files may hold `rgb()` colours and border longhands: parse both.
+
+## Plan 7a behaviours still to do
+Box select; Ctrl+Shift+click an audio clip selects it and earlier ones on its track; strong blue selected frame;
+narrow clips hide duration, keep name; volume (dB) line reacts only when very close; background clip spans the
+project; horizontal scrollbar always visible. (Q/W, `[ ]`, roll are done.) Playback clock: audio is master.
+
+## Work left, in slices (proposed order, nothing built)
+1. `Edit::Split`, `Delete{ripple}`, `Duplicate` in a new `mx-model` file with all state writes; engine calls; keys
+   S, Del, Shift+Del, Ctrl+D. Test undo equals original, and open the saved file in the HTML editor.
+2. Layer headers: name, rename, hide, lock (trims must refuse locked), reorder (array AND `state.t.k.root`).
+3. Ruler times, zoom, scroll, frame step, Home/End, J K L, snap toggle, 10-frame slip/slide.
+4. Markers, in/out, multi-select, box select, keyframe diamonds (move, delete), rest of 7a.
+5. Inspector: engine "properties of layer" call + set calls; transform with keys, opacity, blend.
+6. Inspector: shadow, glow, radius, fill, gradient, outline; media volume, speed, fades.
+7. Masks, track matte, motion path, extra fills/strokes, lights (in the HTML inspector; plan line does not name
+   them). Typography waits for Phase 6. Gizmo, colour panel, transitions browser are not part of this request.
+
+Never regenerate, edit or re-save anything under `tests/golden/frames/`.
+
+---
+
+# Latest: CI crash fixed, app run on the owner's PC (29 December 2026)
+
+## State
+- Branch `phase3-media` at `c50a84c`, PR #4 into `main` **open, not merged**. `main` is at `1f2de7f`.
+- CI passed on Windows and Ubuntu at `4a6de7f`. CI for `c50a84c` was still running when this was written: check it.
+- Both builds work on the owner's PC (`mx-engine` release and the WinUI app, x64). Clone: `C:\Users\hp\Downloads\mooxel`.
+
+## Done this session
+- Fixed the Windows CI crash (`STATUS_ACCESS_VIOLATION` in the `mx-engine` tests). Likely cause, from reading
+  cpal 0.16.0: its process-wide device enumerator is made on the first engine thread, and COM is closed when that
+  thread ends. `mx-output/src/device.rs` now makes it on a thread that never ends. CI passed once with this.
+- A first fix (one shared GPU device) did not help and was reverted.
+- A timeline click on an empty part or the ruler no longer clears the selection; Escape still does.
+
+## Seen by the owner in the app
+- Opening a video, saving a project, trimming and snapping work.
+- Not reported yet: playback smoothness and sound, ripple, roll, slip, slide, move.
+- The window "seems low quality". Not settled whether blurry or plain. There is no `app.manifest`; the DPI
+  awareness value in Task Manager was asked for and not reported.
+- A test step "press [, then ]" is wrong as written: after `[` the playhead is at the clip's start, so `]` is
+  refused until the playhead is moved.
+
+## Next
+1. Check CI on `c50a84c`, confirm playback, then the owner merges PR #4.
+2. New branch `phase4-split` from `main`: split a clip at the playhead.
+3. Then marks and autosave. Inspector, colour panel, gizmo and transitions browser are not started
+   (Phase 4 roughly 25% done, a judgement from the plan's feature list).
+
+## Working notes
+- The owner uses PowerShell in VS Code. Give ready-to-paste commands. Do not merge for them.
+- The assistant's sandbox could read the public repository but had no login to push.
+- The `SHA256SUMS` of the `_32` package was stale (matched `ba47793`), and its `repo/` was two commits behind.
+
+---
+
+# Latest: Phase 4 snapshot integrated (29 December 2026)
+- Applied the missing `phase4-timeline`, `phase4-trim`, `phase4-save`, and `phase4-tools` patches as separate commits
+  after the already-present shell and proxy-wait work. The result matches `repo/`, including `PROXY_HEIGHT = 1080`;
+  no branch-only Phase 4 work was discarded.
+- Fixed the proxy readiness engine test so it observes the open/preparation state before asking to play, using a
+  long fixture so a fast encoder cannot complete the proxy before the assertion.
+- Validation and CI follow-up: pending in this session.
+
+---
+
+# Latest: move, snapping, roll, slip, slide (29 December 2026)
+- Added (`phase4-tools.patch`, applies after `phase4-save.patch`): drag a clip to move it; drags snap within 7 px
+  to the playhead, keyframes and clip edges, else to whole frames (Alt drags freely). E rolls the cut to the
+  playhead; Alt+`,` `.` slips and Alt+Shift+`,` `.` slides by one frame. Split clips share a lane.
+- Fixed: Q and W closed the gap for sound clips too; the HTML editor does so for video only.
+- As in the HTML editor, a dragged clip takes its footage but not its keyframes.
+- Not ported: split (so roll and slide only work on projects that already hold split clips), moving a clip to
+  another track, multi-select and box select, marks, grid, transitions at a cut (roll and slide look only for
+  clips that meet, not overlapping transition pairs), 10-frame slip and slide.
+- Checked on Linux: fmt, clippy, tests, `EngineCheck`, the window's C# against stand-in types.
+  **Not run: Windows build, WinUI app.**
+- Next: split, then marks and autosave. Better after the owner has run the app.
+
+---
+
+# Latest: saving (29 December 2026)
+- Added (`phase4-save.patch`, applies after `phase4-trim.patch`): Save button, Ctrl+S, Ctrl+Shift+S (save as), an
+  "unsaved changes" title, and a question before Open or closing the window would lose edits.
+- A project file is written back to itself; the first save of each opened file copies it to `<name>.json.bak`.
+  A video opened directly asks for a `.json` name, and that file holds the whole video.
+- A frame that cannot be drawn no longer discards the project, so edits can still be saved.
+- Not covered: no autosave or crash recovery (`mx_model::Store` is not used yet); edits are lost if the app
+  crashes. A file changed by another program while open is written over (the `.bak` holds it as of the save).
+- Checked on Linux: fmt, clippy, 137 tests, `EngineCheck`, the window's C# against stand-in types.
+  **Not run: Windows build, WinUI app.** The owner will test later. The saved file has not been opened in the
+  HTML editor.
+- Next: snapping, then roll, slip and slide; autosave.
+
+---
+
+# Latest: clip selection and trims (29 December 2026)
+- Added (`phase4-trim.patch`, applies after `phase4-timeline.patch`): click a clip to select it; drag its edges;
+  `[` `]` trim to the playhead; Q W ripple trim; Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z undo and redo; Esc clears.
+  The strip above the lanes moves the playhead without selecting.
+- Model: `mx-model/src/timeline.rs` (rows, limits, trims), `Edit::ClipRange` and `Edit::ClipShift`. The engine now
+  holds a `Session`, and mixes the sound again after each edit. `mx-render` reads rows through `Project::rows`.
+- **Edits are not saved.** Closing the app or opening a file loses them.
+- Differences from the HTML editor: a frozen clip keeps its frame when its start is trimmed (the editor changes
+  `vIn`); no snapping, box select, multi-select, roll, slip or slide yet.
+- Clips split from one another share a track for ripple and drag limits, but are still drawn on separate lanes.
+- The engine tests now run one at a time. **A guess** at the Windows CI access violation (two tests each made a
+  GPU device at once). Not reproduced; the CI log has not been seen.
+- Checked on Linux: fmt, clippy, 135 tests, `EngineCheck`, and the window's C# against stand-in types.
+  **Not run: Windows build, WinUI app** (so `[` `]` keys, pointer capture and drawing are untested).
+- Next: saving, snapping, then roll, slip and slide.
+
+---
+
+# Latest: read-only timeline (28 December 2026)
+- ca46bf0 on `phase3-media` (PR #4, open): Ubuntu CI passed; Windows CI failed with STATUS_ACCESS_VIOLATION in the
+  `mx-engine` test process. Cause unknown, not addressed. Local build and owner's preview were fine.
+- Added (`phase4-timeline.patch`): clip lanes under the transport, playhead, click or drag to seek. No editing yet.
+- Checked on Linux: fmt, clippy, 127 tests. Not run: Windows build, WinUI app.
+- Next: the access violation (needs the CI log), then clip selection and trims.
+
+---
+
+# Latest: playback waits for the proxy (28 December 2026)
+- Owner's PC, RTX 3050: `effects_time` shapes now 0.6 to 0.8 ms (shape shader alone 11.6 ms). Slow shapes fixed.
+- Playback of a 2160x3840, 60 fps video stuttered with the CPU at 100%. The proxy folder held only `-540.mov`
+  files, so no 1080 proxy had finished. **Likely** cause: playing the original while the proxy was made; or the
+  app run was an older build. Not confirmed.
+- Changed (`phase4-proxy-wait.patch`): Play does nothing until proxies are ready; messages "Preparing the preview.
+  You can play when it is ready." and "Preview ready." Seeking while preparing still reads the original.
+- Checked on Linux (software GPU): 127 tests, clippy, fmt, release build of `mx-engine`. Not run: Windows build,
+  WinUI app, the owner's PC.
+- Next: owner checks quality, sound, smoothness with the 1080 proxy. If it stutters, try `PROXY_HEIGHT` 540.
+  Then the timeline.
+
+---
+
+# Earlier: first run on the owner's PC (28 December 2026)
+No code has changed since slim 27.
+
+## Results on the owner's PC (RTX 3050)
+- `effects_time`, ms a frame: video 1.6, drop shadow 2.4, mask 1.7, feathered mask 1.8; shape 0.6, box shadow 0.6,
+  drop shadow 0.8, blur 0.7, oversized 0.7; shape shader alone 11.6. **Slow shapes are fixed.**
+- Playback in the app: heavy stutter and lag, CPU at 100%.
+- Test video: 2160x3840, 60 fps.
+- `%LOCALAPPDATA%\Mooxel\proxies` holds only `-540.mov` files, no `-1080.mov`.
+
+## Not known
+- Whether the app that was run had the 1080 change (the old folder `C:\Users\hp\Mooxel\mooxel` may differ), or
+  the 1080 proxy never finished (closing the app cancels it).
+- Which process used the CPU. Likely, not confirmed: the 4K original being played while no proxy was ready.
+- Picture quality and sound: not reported.
+
+## Next, in order
+1. Check `PROXY_HEIGHT` in the folder the owner builds from, rebuild, open the video, wait for `-1080.mov`, reopen
+   and play. If it still stutters, compare with 540.
+2. Get quality and sound results. Consider showing proxy progress instead of stuttering through the original.
+3. Start the timeline once playback is smooth. Phase 3 is not signed off; Phase 4 is about 5% done.
+
+---
+
+# Latest: first run on the owner's PC (28 December 2026)
+- CI built the Windows app, and the local engine build works. The window opened a portrait video and showed the
+  picture. **Not yet reported:** sound, play/pause smoothness, `effects_time` output (slow shapes unconfirmed).
+- Owner: picture looks low quality. Likely cause: the engine played tall videos from 540 px proxies. Changed
+  `PROXY_HEIGHT` to 1080 in `mx-engine/src/worker.rs`. **Not built or tested**; check quality and smoothness.
+  If still soft, check the source file's own resolution.
+- Local build errors on the PC (`mx_play::load`, `Player::name`) went away after `cargo clean`: stale build output
+  was the likely cause.
+- `phase4-shell.patch` does not include the 1080 change; the files under `repo/` do.
+- Phase 4 is about 5% done. Next: the timeline.
+
+---
+
+# Mooxel port: Phase 4 handoff, first session (28 December 2026)
+
+Phase 4 has started by the owner's choice. **Phase 3 is not signed off.** Attach `Mooxel_full_slim_26.zip`. Not pushed.
+
+## Changed (`phase4-shell.patch`)
+- Shape shader: reads a storage buffer field by field (was a uniform array, a whole layer copied per pixel) and skips
+  the shadow under fully covered pixels. That this is why shapes are slow on NVIDIA is **a guess, not confirmed**.
+- `effects_time` drew boxes about 2.9 times the canvas width (the board is 560x315 CSS px). Sizes fixed;
+  "shape, oversized" is the old "shape" case. "shape shader alone" times the shader with a readback.
+- New crate `mx-engine` (cdylib): playback on its own thread; open, play, pause, seek, newest frame as BGRA.
+  `load` moved from `mx-play`'s program to its library.
+- New `ui/Mooxel` (WinUI 3, .NET 10, Windows App SDK 2.7.2) and `ui/EngineCheck` (the same C# calls, no window).
+- CI builds the engine, runs `EngineCheck`, builds the app on Windows and uploads it.
+
+## Checked (Linux, software GPU)
+Shader: byte-identical output over 9 rect cases and all of them stacked. Oversized shape 339 to 210 ms; a shape that
+fits the canvas 37 ms. 125 existing tests passed after the shader change; after adding the engine, `mx-engine` and
+`mx-play` tests, clippy, fmt. `EngineCheck` passed.
+**Not run: the WinUI app (never compiled), Windows, a real GPU, FXC on `rects.wgsl`, the new CI.**
+
+## Next
+1. Read Windows CI; fix what the app build reports.
+2. On the PC: `cargo run --release -p mx-render --example effects_time` (whole output), then
+   `cargo build --release -p mx-engine` and `dotnet run --project ui/Mooxel -p:Platform=x64`.
+3. If shapes are still slow, time the GPU passes on the PC before changing more.
+4. Then the timeline.
+
+Limits of the first window: frames are read back and copied into a bitmap (not yet drawn straight to the window);
+a video opened directly is read whole into memory, as in `mx-play`; 30 fps fixed.
+
+---
+
+# Mooxel port: handoff for the next session (28 December 2026)
+
+**Next: Phase 4 (UI shell), by the owner's choice. Phase 3 is not signed off.** Attach `Mooxel_full_slim_25.zip`.
+Latest tested commit: bef9534 on `phase3-media` (PR #4, open, not merged). Only this file changed since.
+
+## Open from Phase 3
+1. **Shapes are still 960 to 1205 ms a frame on the RTX 3050** (video 4.7 ms). Fix first: any shape will stall the UI.
+   bef9534 has the cached pipeline and GPU path (`rects.rs`, `content.rs` checked on GitHub), so the tenth session's
+   explanation was wrong or incomplete. Cause unknown. On the software GPU a plain shape went 334 to 169 ms.
+   Not checked: time spent in the `rects.wgsl` pass itself on NVIDIA.
+2. `effects_time` crashed once with STATUS_ACCESS_VIOLATION after "video, mask" in the unfiltered run. Not
+   reproduced: each shape case once, video once, feathered mask 5 times. Cause unknown.
+3. Feathered video mask varied from 14 to 53 ms over 5 runs.
+4. Full-size playback misses the budget (37 to 40 ms) on `1227.mp4`, which is H.264 1440x2560 at 120 fps. With
+   proxy: 0 dropped. Hardware decode did not help.
+5. "sound device lost" appeared 5 times in one run, none in the next. Cause unknown.
+6. J/L: owner heard no audio while pressing them. Reverse and fast play are silent by design; L once from pause
+   should have sound. Not confirmed.
+7. Not tested: an HTML-editor project (timing and looks), switching sound device.
+8. Phase 2 frame comparisons against the HTML editor have never been run.
+
+Passed: CI on Windows and Ubuntu, 125 tests, proxy playback of 8 layers (23 dropped of about 4800), sound and sync.
+
+## Phase 4 start
+- Plan: C# + WinUI 3 in `ui/`, talking to the Rust engine (see `kit/Mooxel_Native_Port_Plan.md`).
+- Owner needs the "WinUI application development" workload in Visual Studio Installer (was not ticked).
+- The assistant's Linux sandbox cannot build or run WinUI: check through Windows CI and the owner's PC.
+- First step: a window that opens a project, shows the preview, plays and pauses. Then the timeline.
+
+---
+
+# Mooxel port: Phase 3 handoff, tenth session (28 December 2026)
+
+Phase 3 is **not signed off**. Attach `Mooxel_full_slim_24.zip`. Not pushed. PR #4 has the ninth session (b9190fa).
+
+## Owner's PC (slim 23, RTX 3050)
+CI passed on Windows and Ubuntu. Proxy playback passed (8 layers, 2 to 4 dropped; 4K none). Sound in sync, J K L and
+arrows work. Failed: shapes 1186 to 1680 ms a frame; Video 1 without proxy 37 to 40 ms; "sound device lost" 5 times.
+
+## Changed (`phase3-shapes.patch`)
+- The box shape pipeline was built on every call (the likely cause of the shape times). Now built once.
+- A box shape with nothing for the CPU to add stays on the GPU.
+- `mx-play` says what happened after reopening the sound device.
+
+## Checked (Linux, software GPU)
+`cargo test --all` (125), fmt, clippy. ms a frame: shape 334 to 169, box shadow 997 to 783, drop shadow 1055 to
+809, blur 663 to 455. Not run: Windows, real GPU.
+
+## Open
+1. Re-time shapes on the owner's PC.
+2. Sound device error: not reproduced, cause unknown.
+3. Full-size playback: decode wait 15, upload 10, GPU 9 ms. Get Video 1's size (ffprobe). Proxies avoid it.
+4. No HTML-editor project has been timed or compared. Device switching untested (one device).
+
+---
+
+# Mooxel port: Phase 3 handoff, ninth session (28 December 2026)
+
+Phase 3 code is done; its exit (smooth multi-layer playback, measured fps) still needs the owner's PC.
+Do not start Phase 4 until that passes. Attach `Mooxel_full_slim_23.zip`. Not pushed.
+
+## Changed (`phase3-effects.patch`)
+- CSS filters, drop shadows, masks and mattes run on the GPU for layers without layer effects.
+- Mask coverage is kept between frames (last 8). Blurs with sigma over 6 px run at a reduced size.
+- The CPU blur (layer effects, box shadows) uses all cores. New `mx-render` example `effects_time`.
+
+## Checked (Linux, software GPU, one core)
+`cargo test --all` (125 passed), fmt, clippy. ms a frame at 1600x900, only comparable with each other:
+shape blur 4853 to 663, shape drop shadow 11075 to 1055, video drop shadow 17903 to 1370, video mask 802 to 524.
+Not run: Windows, real GPU, CI, hardware decode.
+
+## Owner test
+    cargo run --release -p mx-render --example effects_time
+    cargo run --release -p mx-play -- <video> <video> --proxy 540 --layers 8 --fps 60 --auto --timing
+Then the same with `MOOXEL_HWACCEL=auto`; a project with shadows and masks; a 4K source; J, K, L; switching the
+sound device; CI on Windows.
+
+## Still on the CPU
+Layer effects, box shadows other than the topmost plain one, and shape drawing.
+
+---
+
+# Mooxel port: Phase 3 handoff, eighth session (28 December 2026)
+
+Attach `Mooxel_full_slim_21.zip`. This session's change is not pushed.
+
+## Owner's PC (slim 19, two videos, `--proxy 540 --layers 8 --fps 60`)
+Shown 4814, dropped 2, late 1, 5.2 ms a frame at 1762x991. Owner: "everything is perfect" (sync and device switching
+were asked about, not reported one by one).
+
+## Changed (`phase3-blur.patch`)
+- CSS blur on a video picture or layer now runs on the GPU (it was on the CPU) unless effects, shadows or masks need
+  the CPU anyway.
+
+## Checked (Linux, software GPU)
+`cargo test -p mx-render` (new test: within 2/255 of the CPU), fmt, clippy. Not timed. Not run: Windows, real GPU, CI.
+
+## Next session: complete Phase 3 (do not start Phase 4)
+1. **Shapes, layer effects, drop shadows, masks and mattes still run on the CPU.** A project using them could stutter;
+   none has been timed on a real GPU. Time such a project first (`mx-play project.json --auto --timing`; ask the owner
+   for one saved from the HTML editor), then move the slowest part to the GPU, with a test against the CPU result.
+   - Where: `scene.rs` (effects, shadows, masks; mattes read the frame back after `place_image`), `scene/content.rs`
+     (shapes, picture masks), `layer_fx.rs`, `buffer.rs`, `mask.rs`, `scene/matte.rs`.
+   - `Gpu::drop_shadow` takes whole-pixel offsets; the CPU path does not.
+2. **Hardware decode** (`MOOXEL_HWACCEL=auto`) is wired in but never measured. Compare `--timing` with and without it,
+   also without `--proxy`. Decode wait was 0.5 ms with proxies, so little gain is expected there.
+
+## Still to check on the owner's PC
+CI and a run of the GPU blur on Windows; sound following a device switch; J, K, L; a 4K source with proxies.
+The Phase 2 frame comparisons were never run.
+
+## Start
+Apply the zip's `repo/` as `COPILOT_PROMPT.md` says. Sandbox set-up is under "Set up" further down; also install
+`rust-1.91-clippy rustfmt-1.91`.
+
+---
+
+# Mooxel port: Phase 3 handoff, seventh session (28 December 2026)
+
+Phase 3 is **not finished**; do not start Phase 4. Attach `Mooxel_full_slim_19.zip`. This session's change is not pushed.
+
+## Owner's PC (slim 18 build)
+`GPU: NVIDIA GeForce RTX 3050 6GB Laptop GPU (Vulkan)`, shown 2129, dropped 156, late 2, 9.8 ms a frame at 1600x900
+(decode wait 0.7, upload 3.7, other CPU 3.4, GPU 1.5, show 0.4). No sound was heard.
+
+## Changed (`phase3-sound.patch`)
+- Videos given to `mx-play` were always silent: the project it builds had no timeline rows (`state.c`), and the mix
+  skips a clip without one. It now has them.
+- Each video given is heard (before, only the first layer was unmuted). A file without a sound track is named.
+
+## Checked (Linux, Rust 1.91)
+New test in `mx-play` (failed with a silent mix before the change), `cargo test -p mx-play`, fmt, clippy on `mx-play`.
+Not run: Windows, a real sound device, GitHub CI.
+
+## Left in Phase 3
+1. On the PC: confirm sound and sync, and switch the output device while playing.
+2. Frame time is inside 33 ms. Find why 156 frames were still dropped.
+3. Items 3 and 4 of the sixth session.
+
+---
+
+# Mooxel port: Phase 3 handoff, sixth session (28 December 2026)
+
+Phase 3 is **not finished**; do not start Phase 4. Attach `Mooxel_full_slim_18.zip`. Nothing from the fifth or sixth
+session is pushed (`phase3-media` was at d535c2f, PR #4).
+
+## Changed (`phase3-finish.patch`, on top of slim 17)
+- Proxies are kept between runs (`MOOXEL_CACHE`, else `%LOCALAPPDATA%\Mooxel\proxies`; 4 GB, least recently used go
+  first) and can be made in the background (`Media::with_background_proxies`). They are copies of the user's video
+  left on disk. `--auto` still makes them before playing.
+- `Media::set_live` (on in `mx-play`): a layer that has shown a picture is not waited for beyond a few milliseconds.
+  Late frames are counted. A layer's first picture is still waited for.
+- The player is reopened when the default sound device changes or one appears (checked once a second, by name). A lost
+  device no longer leaves playback paused after reopening.
+- `mx-play` takes several videos, and `--timing`.
+- Picture sliders and plain colour filters run on the GPU unless a blur, layer effect or mask needs the CPU. The
+  gradient background is worked out once and copied.
+
+## Checked (Linux, Rust 1.91.1, software GPU)
+- `cargo test --all`: 122 passed. fmt, clippy.
+- Clippy for `x86_64-pc-windows-gnu` on `mx-play`, `mx-output`, `mx-media` (compiles `device.rs`; method as below).
+- Old against new renderer, 138 frames: 126 identical, the rest at most 2/255.
+- `mx-play` under Xvfb with two videos, `--proxy`, `--layers 8`, `--timing`.
+- No `.wgsl` file changed. Not run: Windows, a real GPU or sound device (so device switching is untried), GitHub CI.
+
+## Left in Phase 3
+1. On the PC: `mx-play a.mp4 b.mp4 --proxy 540 --layers 8 --auto --timing`. Read the GPU line and the times. Confirm
+   sound and sync, and switch the output device while playing. Compare with `MOOXEL_HWACCEL=auto`.
+2. If a frame still takes over 33 ms: reuse textures and submit once a frame, guided by `--timing`. (On a software
+   GPU "other CPU" also holds shader work, so those figures say nothing about the PC.)
+3. Still on the CPU: shapes, layer effects, blur filters, masks, mattes.
+4. Exit: smooth multi-layer playback, fps against the budgets.
+
+---
+
+# Mooxel port: Phase 3 handoff, fifth session (27 December 2026)
+
+Phase 3 is **not finished**; do not start Phase 4. Attach `Mooxel_full_slim_17.zip`. Its changes are not pushed
+(`phase3-media` was at d535c2f, PR #4).
+
+## Owner's PC (build of d535c2f, proxy made)
+`GPU: Intel RaptorLake-S Mobile Graphics (Vulkan)`, shown 1229, dropped 1035, 59.0 ms a frame. The screenshot shows
+eight layers. Whether sound was heard and stayed in sync was not reported.
+
+## Changed (`phase3-compose.patch`)
+- A normal layer without a matte, on an opaque canvas, is drawn straight onto it, scissored to where it can reach
+  (`Gpu::place_over`). Before: three whole-canvas passes a layer.
+- `fit.wgsl` sample count follows the stored (proxy) size, not the original's.
+- The `clip.wgsl` pass is skipped when it cannot cut anything.
+- The high-performance GPU is asked for; `WGPU_POWER_PREF=low` for the other.
+- `mx-play` prints the picture size with the frame time.
+
+## Checked (Linux, Rust 1.100.1, software GPU, 2 cores)
+`cargo test --all`, fmt, clippy. Old against new over 116 frames (sample projects and two video stacks): at most
+2/255 apart. `mx-play --proxy 540 --auto`, 1280x720, same clip:
+
+| layers | before | after |
+|---|---|---|
+| 1 | 110 ms | 52 ms |
+| 8 | 531 ms | 190 ms |
+
+Not run: Windows, a real GPU, GitHub CI.
+
+## Left in Phase 3
+1. Run the new build on the PC and read the GPU line and frame time. If still over 33 ms: time decode, upload and
+   GPU work separately, then reuse textures and submit once a frame.
+2. The eight test layers are one file, decoded once. Measure with different files.
+3. Items 1 to 4 of the fourth session below.
+
+---
+
+# Mooxel port: Phase 3 handoff, fourth session (27 December 2026)
+
+PR #4 (`phase3-media`) is pushed with CI green on Windows and Ubuntu at d535c2f. Phase 3 is still open: run `mx-play --proxy 540 --layers 8 --auto` on the owner's PC.
+
+Phase 3 is **not finished**; do not start Phase 4. `main` was still at `1f2de7f`, nothing of Phase 3 is pushed.
+Attach `Mooxel_full_slim_16.zip`.
+
+## Proxies
+`Media::with_proxies(tools, project, height)`, `mx-play --proxy 540`. Motion JPEG temp files, frames matched by number;
+layout keeps the original size (`MediaSource::natural_size`). 4 s 4K H.264 on 1 core: in order 118 to 7 ms a frame,
+seek 3.5 s to 0.18 s, proxy made in about 5 s. Made again on every run, while the program waits; alpha video is
+not proxied.
+
+## Since `mx-play`
+- Each `ffmpeg` process now decodes ahead on its own thread (64 MB of frames, about eight at 1080p). In
+  `--example wait` (1080p H.264, 30 ms of other work between frames, 1 core) waiting fell from about 6.5 ms to
+  about 1 ms a frame. A seek still blocks until its first frame.
+- `MOOXEL_HWACCEL` passes `-hwaccel` to FFmpeg. Off by default; not tried on a GPU.
+
+## Added
+- `Gpu::draw` (a frame that stays on the GPU), `Gpu::read`, `Gpu::with_window`, `Gpu::resize`, `Gpu::show`.
+  `Gpu::render` is now `draw` + `read`.
+- `mx-play`: playback loop and test window. Picture follows the sound device's clock; without one (Linux) the
+  computer's clock. Play/pause, J/K/L, frame step, dropped-frame count. Reopens the sound device if it is lost.
+
+## Checked (Linux, Rust 1.91.1)
+`cargo test --all` 119 passed, fmt, clippy. Under Xvfb with a software GPU (1 core): 3 s 360p clip at 1280x720,
+one layer: 88 ms to draw a frame, 34 shown, 54 dropped. Frame 30 on screen matches FFmpeg's (mean error 0.8%).
+Not run: Windows, D3D12 (`screen.wgsl` not compiled with FXC), a real GPU or sound device, GitHub CI.
+
+## Left in Phase 3
+1. Measure `MOOXEL_HWACCEL` on a real GPU. Keep proxies between runs and make them in the background.
+2. CPU-side shapes, layer effects, CSS filters, picture sliders, masks, mattes, gradients; reuse textures.
+3. Without proxies, a slow seek still freezes the window until its first frame arrives.
+4. `Player` still does not follow a change of default device (it reopens only after an error).
+5. Exit: smooth multi-layer playback, fps measured on the owner's PC.
+
+---
+
+# Mooxel port: Phase 3 handoff, third session (27 December 2026)
+
+Phase 3 is **not finished**. The Phase 2 exit test (frame comparisons) is also still not met.
+Attach `Mooxel_full_slim_12.zip`. `repo/` holds all three Phase 3 sessions. GitHub `main` was still at `1f2de7f` and
+had no `phase3-media` branch, so none of Phase 3 is pushed yet.
+
+## Added in this session
+- New crate `mx-output`: `Feed` (device rate and channels, and the time being heard, which the picture should follow)
+  and `Player` (default device, WASAPI through `cpal`). Outside Windows `Player::open` fails, so Ubuntu CI needs no
+  sound packages.
+- The renderer keeps pictures on the GPU between passes and from layer to layer, with one readback a frame.
+  Media fitting moved from the CPU to `fit.wgsl` and `clip.wgsl`. The `blend` pipeline is built once (it was rebuilt,
+  shader and all, on every call). A still larger than the GPU's texture limit is halved until it fits.
+- `cargo run --release -p mx-media --example fps -- video.mp4 [layers]` measures a machine.
+
+## Measured (this sandbox: 2 cores, software GPU, 1080p H.264, video layers in 560x315 CSS px boxes)
+| | before | after |
+|---|---|---|
+| 1 layer | 237 ms | 227 ms |
+| 8 layers | 1693 ms | 733 ms |
+| renderer's own CPU code, 1 layer (perf) | about 150 ms | about 4 ms |
+
+What is left here is the software GPU running shaders. **No real GPU has been measured: run `fps` on the PC.**
+
+## Checked
+Linux, Rust 1.91.1: `cargo test --all` (115 passed), fmt, clippy, the C smoke test.
+- Old against new renderer over 39 scenes: within 2/255, except blend modes that magnify a one-level input change
+  (hue: up to 34 where the source is nearly grey; silhouette alpha: 5; dissolve: 2 pixels flip).
+- `fit.wgsl` and `clip.wgsl` compile under Microsoft's `d3dcompiler_47.dll`.
+- Windows target (`x86_64-pc-windows-gnu`, not CI's MSVC): clippy `-D warnings` on everything passes. `tone` under
+  Wine with a virtual PulseAudio speaker: 2.000 s of 440 Hz recorded, no dropouts.
+- Audio started as soon as the device opened lost its first 0.4 s there. Open the `Player` at app start-up.
+
+Not checked: real Windows, a real sound device (also unplugging it or changing the default), GitHub CI.
+
+## Left in Phase 3
+1. Measure `MOOXEL_HWACCEL` on a real GPU. Keep proxies between runs and make them in the background. Decoding still goes through `ffmpeg` pipes into CPU memory.
+2. A playback loop: `Player::time` choosing the frame to render, shown without reading it back. This needs a window
+   surface, which comes with the Phase 4 shell, or a small test window before then.
+3. Still on the CPU, so slow: shapes, layer effects, CSS filters, picture sliders, masks, mattes, gradient
+   backgrounds. Textures and pipelines' inputs are allocated anew each frame.
+4. Exit: smooth multi-layer playback, fps measured against the budgets.
+
+`Player` does not yet follow a changed default device: `Player::error` reports a lost one, and the app opens another.
+
+## Cross-checking Windows code here (Ubuntu's Rust has no Windows `std`)
+Install `rust-1.91-src gcc-mingw-w64-x86-64`. Copy `rustlib/src/rust/library` elsewhere, add
+`[target."cfg(windows)".dependencies.windows_targets] path = "../windows_targets", package = "windows-targets"`
+to `std/Cargo.toml`, and set `__CARGO_TESTS_ONLY_SRC_ROOT` to the copy with `RUSTC_BOOTSTRAP=1` and `-Zbuild-std`.
+To link, compile `rtstartup/rsbegin.rs` and `rsend.rs` with `--emit=obj` into
+`<sysroot>/lib/rustlib/x86_64-pc-windows-gnu/lib/`.
+
+---
+
+# Earlier: Phase 3, second session (27 December 2026)
+
+Phase 3 is **not finished**. The Phase 2 exit test (frame comparisons) is also still not met.
+Attach `Mooxel_full_slim_11.zip`. `repo/` holds both Phase 3 sessions.
+
+## Added in this session
+- New crate `mx-audio`:
+  - `dsp`: the editor's clip chain (de-hum, denoise, gate, EQ, compressor, limiter) and noise profile learning.
+  - `loudness`: BS.1770 measurement, true peak, master limiter, ducking curve.
+  - `mix`: offline mixdown from project data: clip times, speed with and without pitch kept, reverse, ramps, fades,
+    volume and pan lines, track mute/solo/fader/pan, ducking, master, normalise.
+  - `clock`: playback time counted in samples played; J/K/L shuttle. `waveform`: clip peaks.
+- `mx_media::Media` is an `AudioSource`.
+- Fixed: `decode_audio` lowered mono files by 3 dB. The editor does not.
+- `mx_render::scene` now exports `clips`, `source_time` and `Clip`.
+
+## Checked (Linux, Rust 1.91.1, FFmpeg present)
+`cargo test --all` (107 passed), fmt and clippy. Not run on Windows or GitHub CI.
+- `audio.json`: all cases, samples within 2e-6, loudness within 1e-4. `biquad.json`: within 1e-12.
+- `mix.json` (`tools/mix_fixture.js`, the editor's own functions): retiming, gain, pan lines, ducking curve.
+- Not compared with the editor: plain playback resampling and looping (Web Audio does it there), a whole-project mix,
+  waveform peaks, shuttle. These have behaviour tests only (waveform and shuttle read from the editor's code).
+
+## Left in Phase 3
+1. **Audio device output (WASAPI).** A device callback should call `clock::Transport::fill`. Nothing is audible yet.
+2. Keep decoded frames and passes on the GPU. Real-time playback depends on this.
+3. Hardware decode and proxies.
+4. Exit: smooth multi-layer playback, fps measured against the budgets.
+
+Limits: the mix is prepared whole before playback (about 23 MB a minute, two hours at most), so a changed setting
+needs a new mix; files with more than two channels are downmixed by FFmpeg, which may differ from the browser.
+
+---
+
+# Mooxel port: Phase 3 handoff (27 December 2026)
+
+PR #3 is merged (all CI jobs passed at `348082c`). Phase 3 (media, playback, audio) has started on `phase3-media`.
+**The Phase 2 exit test is still not met:** nothing has been compared with editor frames.
+
+The app is for the owner and one friend only and will not be public. (The GitHub repository is public.)
+
+## Done in this session (`crates/mx-media`)
+- Probe, exact frame decoding (variable frame rate, rotation, pixel shape, VP8/VP9 alpha), audio decoding to 48 kHz
+  stereo, a 512 MB frame cache, and `Media`, a `MediaSource` for embedded video. It supplies `duration`.
+- Deviation from the plan: it runs the `ffmpeg` and `ffprobe` programs instead of linking the FFmpeg library.
+- Tested on Linux with FFmpeg 6.1.1. **Not run on Windows or GitHub CI.** The media tests skip without FFmpeg unless
+  `MOOXEL_REQUIRE_FFMPEG` is set; CI needs the `ci.yml` change from this package.
+- Timing on one core with a software GPU, 1080p: decode about 61 fps; a one-layer render about 394 ms a frame.
+
+## Not done, in suggested order
+1. Keep decoded frames and passes on the GPU: every pass still reads back through the CPU, and media fitting is on
+   the CPU. Real-time playback depends on this.
+2. Audio mixer (clip times, fades, volume and pan lines, speed), then device output and the playback clock.
+3. Hardware decode, proxies, J/K/L, waveforms, the audio DSP chain (`kit/tests/golden/fixtures/audio.json`).
+
+Known limits: playing backwards starts a new process for nearly every uncached frame; a stalled `ffmpeg` is not
+timed out; HDR is not handled; the colour matrix for untagged video is assumed (BT.709 from 720 lines up).
+
+---
+
+# Earlier: Phase 2 handoff
 
 Phase 2 (renderer and colour). The code review is finished. **The exit test is not met:** nothing has been compared
 with editor frames, and the owner has said not to capture them. Next session: ask the owner whether to allow frame

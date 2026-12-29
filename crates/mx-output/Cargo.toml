@@ -1,0 +1,10 @@
+[package]
+name = "mx-output"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mx-audio = { path = "../mx-audio" }
+
+[target.'cfg(windows)'.dependencies]
+cpal = "0.16"

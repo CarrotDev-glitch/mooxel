@@ -10,6 +10,12 @@ pub trait MediaSource {
     /// The picture of a media layer at a source time in seconds, with straight alpha. `None` if there is none.
     fn frame(&self, layer: &LayerId, seconds: f64) -> Result<Option<Frame>, String>;
 
+    /// The size of the layer's picture, where [`MediaSource::frame`] returns a smaller stand-in. Layout follows
+    /// this size.
+    fn natural_size(&self, _layer: &LayerId) -> Option<(u32, u32)> {
+        None
+    }
+
     /// The length of the layer's media file in seconds. Needed to loop or reverse a clip that has no `vOut`.
     fn duration(&self, _layer: &LayerId) -> Option<f64> {
         None

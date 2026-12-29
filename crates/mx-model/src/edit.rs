@@ -1,7 +1,8 @@
 //! Typed edits. Each one becomes a list of small writes that keeps every copy of a value in step,
 //! which also makes undo exact.
+use crate::timeline::{px, setting};
 use crate::view::{camel, BASE_PROPS};
-use crate::{css, Command, Effect, Error, Format, Geometry, LayerId, Mask, Project, ThreeD};
+use crate::{css, Command, Effect, Error, Format, Geometry, LayerId, Mask, Project, Row, ThreeD};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Number, Value};
 
@@ -46,6 +47,26 @@ pub enum Edit {
         id: LayerId,
         key: String,
         value: Option<String>,
+    },
+    /// Trim a clip to a new range on the timeline, keeping its footage in step. `source` is the length of its
+    /// file in seconds, where known.
+    ClipRange {
+        id: LayerId,
+        start: f64,
+        end: f64,
+        source: Option<f64>,
+    },
+    /// Move a clip in time with its footage, and with its keyframes if `keys`.
+    ClipShift {
+        id: LayerId,
+        by: f64,
+        keys: bool,
+    },
+    /// Show another part of the file, without moving the clip.
+    ClipSlip {
+        id: LayerId,
+        trim_in: f64,
+        trim_out: f64,
     },
 }
 
@@ -440,6 +461,9 @@ impl Edit {
                 }
             }
             Edit::MediaData { id, key, value } => media_writes(p, id, key, value.clone())?,
+            Edit::ClipRange { id, start, end, source } => clip_range(p, id, Row { start: *start, end: *end }, *source)?,
+            Edit::ClipShift { id, by, keys } => clip_shift(p, id, *by, *keys)?,
+            Edit::ClipSlip { id, trim_in, trim_out } => clip_slip(p, id, *trim_in, *trim_out)?,
         })
     }
 }
@@ -451,12 +475,8 @@ fn media_writes(p: &Project, id: &LayerId, key: &str, value: Option<String>) -> 
         return Err(Error::Invalid("not a media setting"));
     }
     if matches!(key, "vIn" | "vOut" | "vAnchor") {
-        return Err(Error::Invalid("clip timing also lives in the timeline and is not editable yet"));
+        return Err(Error::Invalid("clip timing is changed by trimming the clip"));
     }
-    let Some(Value::Object(mut media)) = p.require(id)?.extra.get("media").cloned() else {
-        return Err(Error::Invalid("not a media layer"));
-    };
-    // `p1` holds parsed copies of these; its restore runs last
     let module: Option<(&str, &str)> = match key {
         "vGrade" => Some(("color", "grades")),
         "vGradeVers" => Some(("colorVers", "")),
@@ -469,20 +489,7 @@ fn media_writes(p: &Project, id: &LayerId, key: &str, value: Option<String>) -> 
         (Some(s), "vGrade" | "vFx" | "vTrk") => Some(serde_json::from_str(s).map_err(|_| Error::Invalid("setting must be JSON"))?),
         (s, _) => s.clone().map(Value::String),
     };
-    let data = media.entry("data").or_insert_with(|| json!({}));
-    let data = data.as_object_mut().ok_or(Error::Invalid("media data"))?;
-    match &value {
-        Some(v) => drop(data.insert(key.into(), json!(v))),
-        None => drop(data.remove(key)),
-    }
-    let mut out = vec![field(id, "media", Some(Value::Object(media)))];
-    if p.rest
-        .get("doc")
-        .and_then(|d| d.get("state")?.get("v")?.get("d")?.get(&id.0)?.get("m"))
-        .is_some()
-    {
-        out.push(set_path(&["doc", "state", "v", "d", &id.0, "m", key], value.map(Value::String)));
-    }
+    let mut out = media_data(p, id, &[(key, value)])?;
     if let Some((name, table)) = module {
         if p.rest.get("doc").and_then(|d| d.get("p1")?.get(name)).is_some() {
             let parts: Vec<&str> = ["doc", "p1", name, table, &id.0].into_iter().filter(|s| !s.is_empty()).collect();
@@ -490,4 +497,154 @@ fn media_writes(p: &Project, id: &LayerId, key: &str, value: Option<String>) -> 
         }
     }
     Ok(out)
+}
+
+/// Settings in the `data` of a media layer, and in the copy under `state.v` where there is one.
+fn media_data(p: &Project, id: &LayerId, set: &[(&str, Option<String>)]) -> Result<Vec<Command>, Error> {
+    let Some(Value::Object(mut media)) = p.require(id)?.extra.get("media").cloned() else {
+        return Err(Error::Invalid("not a media layer"));
+    };
+    let data = media.entry("data").or_insert_with(|| json!({}));
+    let data = data.as_object_mut().ok_or(Error::Invalid("media data"))?;
+    for (key, value) in set {
+        match value {
+            Some(v) => drop(data.insert(key.to_string(), json!(v))),
+            None => drop(data.remove(*key)),
+        }
+    }
+    let mut out = vec![field(id, "media", Some(Value::Object(media)))];
+    let copied = p
+        .rest
+        .get("doc")
+        .and_then(|d| d.get("state")?.get("v")?.get("d")?.get(&id.0)?.get("m"))
+        .is_some();
+    if copied {
+        for (key, value) in set {
+            out.push(set_path(
+                &["doc", "state", "v", "d", &id.0, "m", key],
+                value.clone().map(Value::String),
+            ));
+        }
+    }
+    Ok(out)
+}
+
+/// A setting as the editor keeps it, without the noise of the arithmetic.
+fn text(v: f64) -> String {
+    ((v * 1e6).round() / 1e6).to_string()
+}
+
+/// Write one row of `state.c`, in the units of `row-bg`.
+fn row_write(p: &Project, id: &LayerId, to: Row) -> Result<Command, Error> {
+    const NO_ROW: Error = Error::Invalid("the layer has no timeline row");
+    let mut rows = p.rest.get("doc").and_then(|d| d["state"]["c"].as_array()).ok_or(NO_ROW)?.clone();
+    let full = rows
+        .iter()
+        .find(|r| r["id"] == "row-bg")
+        .and_then(|r| px(&r["width"]))
+        .ok_or(NO_ROW)?;
+    let name = format!("row-{}", id.0);
+    let row = rows
+        .iter_mut()
+        .find(|r| r["id"] == name.as_str())
+        .and_then(Value::as_object_mut)
+        .ok_or(NO_ROW)?;
+    let scale = full / p.length();
+    row.insert("left".into(), json!(format!("{}px", text(to.start * scale))));
+    row.insert("width".into(), json!(format!("{}px", text((to.end - to.start) * scale))));
+    Ok(set_path(&["doc", "state", "c"], Some(Value::Array(rows))))
+}
+
+/// The editor's `videoAfterTrim`.
+fn clip_range(p: &Project, id: &LayerId, to: Row, source: Option<f64>) -> Result<Vec<Command>, Error> {
+    let was = *p.rows().get(id).ok_or(Error::Invalid("the layer has no timeline row"))?;
+    // A row that already runs past the end may stay there.
+    if !(to.start >= 0.0 && to.end > to.start && to.end <= p.length().max(was.end) + 1e-6) {
+        return Err(Error::Invalid("the clip must lie inside the timeline"));
+    }
+    let mut out = vec![row_write(p, id, to)?];
+    // A frozen clip holds the frame at `vIn`, wherever its edges are.
+    let Some(data) = p.av_data(id).filter(|d| d["vFreeze"] != "1") else {
+        return Ok(out);
+    };
+    let anchor = setting(data, "vAnchor").unwrap_or(was.start);
+    let speed = setting(data, "vSpeed").filter(|s| *s != 0.0).unwrap_or(1.0);
+    let source = source.filter(|d| d.is_finite() && *d > 0.0);
+    let (start_moved, end_moved) = ((to.start - was.start).abs() > 1e-4, (to.end - was.end).abs() > 1e-4);
+    let mut trim_in = setting(data, "vIn").unwrap_or(0.0);
+    let mut set = vec![("vAnchor", Some(text(if start_moved { to.start } else { anchor })))];
+    if start_moved {
+        trim_in = (trim_in + (to.start - anchor) * speed).max(0.0);
+        if let Some(d) = source {
+            trim_in = trim_in.min((d - 0.05).max(0.0));
+        }
+        set.push(("vIn", Some(text(trim_in))));
+    }
+    if start_moved || end_moved {
+        let mut trim_out = setting(data, "vOut").filter(|b| *b > trim_in).or(source).unwrap_or(trim_in + 1.0);
+        if end_moved {
+            trim_out = trim_in + (to.end - to.start) * speed;
+        }
+        if let Some(d) = source {
+            trim_out = trim_out.min(d);
+        }
+        set.push(("vOut", Some(text(trim_out.max(trim_in + 0.05)))));
+    }
+    out.extend(media_data(p, id, &set)?);
+    Ok(out)
+}
+
+fn time(seconds: f64) -> Result<Number, Error> {
+    let t = (seconds.max(0.0) * 1e6).round() / 1e6;
+    // whole seconds are written without a decimal point, as the editor writes them
+    if t.fract() == 0.0 {
+        Ok(Number::from(t as u64))
+    } else {
+        Number::from_f64(t).ok_or(Error::Invalid("time"))
+    }
+}
+
+/// The editor's `rippleShift`, for one clip.
+fn clip_shift(p: &Project, id: &LayerId, by: f64, with_keys: bool) -> Result<Vec<Command>, Error> {
+    let was = *p.rows().get(id).ok_or(Error::Invalid("the layer has no timeline row"))?;
+    if !(by.is_finite() && was.start + by >= -1e-3) {
+        return Err(Error::Invalid("a clip cannot start before the timeline"));
+    }
+    let to = Row {
+        start: (was.start + by).max(0.0),
+        end: was.end + by,
+    };
+    let mut out = vec![row_write(p, id, to)?];
+    if let Some(data) = p.av_data(id) {
+        let anchor = setting(data, "vAnchor").unwrap_or(was.start);
+        out.extend(media_data(p, id, &[("vAnchor", Some(text(anchor + by)))])?);
+    }
+    for (prop, keys) in p.require(id)?.keys.iter().flatten().filter(|_| with_keys) {
+        let mut keys = keys.clone();
+        for key in &mut keys {
+            key.time = time(key.time.as_f64().ok_or(Error::Invalid("key time"))? + by)?;
+        }
+        out.push(Command::SetKeys {
+            id: id.clone(),
+            prop: prop.clone(),
+            keys: Some(keys),
+        });
+    }
+    Ok(out)
+}
+
+/// The editor's `slip`.
+fn clip_slip(p: &Project, id: &LayerId, trim_in: f64, trim_out: f64) -> Result<Vec<Command>, Error> {
+    let was = *p.rows().get(id).ok_or(Error::Invalid("the layer has no timeline row"))?;
+    let data = p.av_data(id).ok_or(Error::Invalid("only video and sound can be slipped"))?;
+    if !(trim_in >= 0.0 && trim_out > trim_in) {
+        return Err(Error::Invalid("the footage range is empty"));
+    }
+    let anchor = setting(data, "vAnchor").unwrap_or(was.start);
+    let set = [
+        ("vAnchor", Some(text(anchor))),
+        ("vIn", Some(text(trim_in))),
+        ("vOut", Some(text(trim_out))),
+    ];
+    media_data(p, id, &set)
 }

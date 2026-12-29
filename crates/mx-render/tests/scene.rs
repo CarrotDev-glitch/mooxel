@@ -415,3 +415,65 @@ fn a_project_without_colour_data_grades_with_the_defaults() {
     assert_eq!(at(json!({})), at(defaults));
     assert_ne!(at(json!({})), at(display));
 }
+
+/// Columns of red, then blue, three quarters and one quarter.
+struct Split(u32, u32);
+
+impl MediaSource for Split {
+    fn frame(&self, _: &LayerId, _: f64) -> Result<Option<Frame>, String> {
+        let mut rgba = Vec::new();
+        for _ in 0..self.1 {
+            for x in 0..self.0 {
+                rgba.extend(if x < self.0 / 4 * 3 { RED } else { [0, 0, 255, 255] });
+            }
+        }
+        Ok(Some(Frame {
+            width: self.0,
+            height: self.1,
+            rgba,
+        }))
+    }
+}
+
+/// A 200x100 box at (100, 100) holding a [`Split`] picture.
+fn split(picture: Split, css: &str, props: Value) -> Rendered {
+    let mut layer = clip("c", json!({}));
+    layer["css"] = json!(format!("left: 100px; top: 100px; width: 200px; height: 100px; {css}"));
+    layer["data"] = json!({ "vidProps": props.to_string() });
+    let project = mx_import::import(&project(json!([layer]), &[], json!({})).to_string()).unwrap();
+    gpu().render(&project, 0.0, 560, 315, Options::default(), &picture).unwrap()
+}
+
+#[test]
+fn a_picture_is_fitted_flipped_and_cut_to_its_box() {
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    // Twice as wide as the box: contained, it leaves bands above and below.
+    let out = split(Split(400, 100), "", json!({}));
+    near(pixel(&out, 120, 150), RED, 1);
+    near(pixel(&out, 280, 150), BLUE, 1);
+    near(pixel(&out, 120, 110), WHITE, 0);
+    // Covering, the sides are cut off instead, and `px` picks the side.
+    let out = split(Split(400, 100), "", json!({"fit": "cover", "px": 0}));
+    near(pixel(&out, 120, 110), RED, 1);
+    near(pixel(&out, 280, 110), RED, 1);
+    let out = split(Split(400, 100), "", json!({"fit": "cover", "px": 100}));
+    near(pixel(&out, 120, 110), RED, 1);
+    near(pixel(&out, 280, 110), BLUE, 1);
+    // Flipped across.
+    let out = split(Split(40, 20), "", json!({"fit": "fill", "fh": true}));
+    near(pixel(&out, 120, 150), BLUE, 1);
+    near(pixel(&out, 280, 150), RED, 1);
+    // Round corners cut the picture, and nothing paints outside the box.
+    let out = split(Split(40, 20), "border-radius: 30px;", json!({"fit": "fill"}));
+    near(pixel(&out, 101, 101), WHITE, 0);
+    near(pixel(&out, 150, 101), RED, 1);
+    near(pixel(&out, 99, 150), WHITE, 0);
+}
+
+#[test]
+fn a_picture_too_large_for_the_gpu_is_still_drawn() {
+    // Wider than any texture the device allows by default.
+    let out = split(Split(9000, 8), "", json!({"fit": "fill"}));
+    near(pixel(&out, 120, 150), RED, 1);
+    near(pixel(&out, 280, 150), [0, 0, 255, 255], 1);
+}

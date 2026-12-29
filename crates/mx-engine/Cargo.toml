@@ -1,0 +1,15 @@
+[package]
+name = "mx-engine"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+mx-audio = { path = "../mx-audio" }
+mx-import = { path = "../mx-import" }
+mx-media = { path = "../mx-media" }
+mx-model = { path = "../mx-model" }
+mx-play = { path = "../mx-play" }
+mx-render = { path = "../mx-render" }

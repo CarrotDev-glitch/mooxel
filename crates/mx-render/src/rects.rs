@@ -1,4 +1,4 @@
-use crate::{Frame, Gpu};
+use crate::{pass::Image, Frame, Gpu};
 
 const MAX: usize = 16;
 
@@ -37,6 +37,11 @@ pub struct Style {
 
 impl Gpu {
     pub fn rects(&self, width: u32, height: u32, rects: &[Rect]) -> Result<Frame, String> {
+        self.download(&self.rects_image(width, height, rects)?)
+    }
+
+    /// [`Gpu::rects`] left on the GPU. The colours are premultiplied.
+    pub(crate) fn rects_image(&self, width: u32, height: u32, rects: &[Rect]) -> Result<Image, String> {
         if rects.len() > MAX {
             return Err("too many layers".into());
         }
@@ -59,63 +64,23 @@ impl Gpu {
             data.extend(y.more_stops);
             data.extend([0.0; 3]);
         }
-        data.resize(4 + MAX * 72, 0.0);
+        // A storage array may not be empty.
+        data.resize(4 + rects.len().max(1) * 72, 0.0);
         let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
-        let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: bytes.len() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        self.queue.write_buffer(&uniform, 0, &bytes);
+        let layers = self.buffer(&bytes, wgpu::BufferUsages::STORAGE);
 
-        let module = self.device.create_shader_module(wgpu::include_wgsl!("rects.wgsl"));
-        let pipeline = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: None,
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        // Compiling this shader takes about a second on some drivers, so the pipeline is built once.
+        let pipeline = self.pipeline(include_str!("rects.wgsl"), false)?;
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: uniform.as_entire_binding(),
+                resource: layers.as_entire_binding(),
             }],
         });
-        let size = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
-        let target = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let view = target.create_view(&Default::default());
+        let target = self.image(width, height)?;
+        let view = target.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -131,6 +96,7 @@ impl Gpu {
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        self.read_back(encoder, &target, size)
+        self.queue.submit([encoder.finish()]);
+        Ok(target)
     }
 }

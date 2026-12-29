@@ -1,7 +1,7 @@
 //! Clip ranges, source time, fades and the dip to black that spans two clips.
 
-use crate::{sample, transition};
-use mx_model::{Format, Layer, LayerId, Project};
+use crate::transition;
+use mx_model::{Layer, LayerId, Project};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -27,36 +27,16 @@ pub fn number(data: Option<&Value>, key: &str) -> Option<f64> {
         .filter(|v| v.is_finite())
 }
 
-/// The timeline rows. `row-bg` spans the whole duration. A layer without a row is always shown.
+/// The timeline rows, as `Project::rows` reads them.
 pub fn clips(project: &Project) -> BTreeMap<LayerId, Clip> {
-    let mut out = BTreeMap::new();
-    if project.format != Format::Project {
-        return out;
-    }
-    let Some(rows) = project.rest.get("doc").and_then(|d| d["state"]["c"].as_array()) else {
-        return out;
-    };
-    let px = |row: &Value, key: &str| row[key].as_str().and_then(crate::css::px);
-    let duration = project.duration.as_ref().map_or(0.0, sample::number);
-    let Some(full) = rows.iter().find(|r| r["id"] == "row-bg").and_then(|r| px(r, "width")) else {
-        return out;
-    };
-    if full <= 0.0 || duration <= 0.0 {
-        return out;
-    }
-    for row in rows {
-        let Some(id) = row["id"].as_str().and_then(|i| i.strip_prefix("row-")) else {
-            continue;
+    let clip = |(id, row): (LayerId, mx_model::Row)| {
+        let clip = Clip {
+            start: row.start,
+            end: row.end,
         };
-        if let (Some(left), Some(width)) = (px(row, "left"), px(row, "width")) {
-            let clip = Clip {
-                start: left / full * duration,
-                end: (left + width) / full * duration,
-            };
-            out.insert(LayerId(id.into()), clip);
-        }
-    }
-    out
+        (id, clip)
+    };
+    project.rows().into_iter().map(clip).collect()
 }
 
 /// The time in the media file that shows at `t`. `duration` is the file's length, where known.

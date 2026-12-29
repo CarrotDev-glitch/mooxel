@@ -16,12 +16,14 @@ struct Layer {
     more_end: vec4<f32>,
 }
 
+// A storage buffer, read one field at a time. Copying a whole layer (or the uniform array this once was) into
+// every pixel is suspected of costing about a second a frame on NVIDIA.
 struct Scene {
     count: vec4<f32>,
-    layers: array<Layer, 16>,
+    layers: array<Layer>,
 }
 
-@group(0) @binding(0) var<uniform> scene: Scene;
+@group(0) @binding(0) var<storage, read> scene: Scene;
 
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -29,14 +31,15 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }
 
-fn corner(l: Layer, p: vec2<f32>) -> f32 {
-    let top = select(l.radii.x, l.radii.y, p.x > 0.0);
-    let bottom = select(l.radii.w, l.radii.z, p.x > 0.0);
+fn corner(i: u32, p: vec2<f32>) -> f32 {
+    let radii = scene.layers[i].radii;
+    let top = select(radii.x, radii.y, p.x > 0.0);
+    let bottom = select(radii.w, radii.z, p.x > 0.0);
     return select(top, bottom, p.y > 0.0);
 }
 
-fn coverage(l: Layer, p: vec2<f32>, half: vec2<f32>, r: f32) -> f32 {
-    if l.turn.z > 0.5 {
+fn coverage(ellipse: bool, p: vec2<f32>, half: vec2<f32>, r: f32) -> f32 {
+    if ellipse {
         let k = length(p / half);
         let g = length(p / (half * half));
         return clamp(0.5 - k * (k - 1.0) / max(g, 1e-6), 0.0, 1.0);
@@ -77,25 +80,29 @@ fn premultiplied(c: vec4<f32>) -> vec4<f32> {
     return vec4(c.rgb * c.a, c.a);
 }
 
-fn fill(l: Layer, p: vec2<f32>) -> vec4<f32> {
-    let half = l.bounds.zw - l.edge.y;
-    var u = 0.0;
-    if l.stops.w > 2.5 {
-        u = length(p / half) / sqrt(2.0);
-    } else if l.stops.w > 1.5 {
-        u = length(p) / length(half);
-    } else if l.stops.w > 0.5 {
-        let dir = vec2(sin(l.turn.w), -cos(l.turn.w));
-        u = dot(p, dir) / (2.0 * dot(half, abs(dir))) + 0.5;
-    } else {
-        return l.color;
+fn fill(i: u32, p: vec2<f32>) -> vec4<f32> {
+    let kind = scene.layers[i].stops.w;
+    if kind <= 0.5 {
+        return scene.layers[i].color;
     }
-    let first = mix(premultiplied(l.color), premultiplied(l.color1), clamp((u - l.stops.x) / max(l.stops.y - l.stops.x, 1e-5), 0.0, 1.0));
-    var mixed = mix(first, premultiplied(l.color2), clamp((u - l.stops.y) / max(l.stops.z - l.stops.y, 1e-5), 0.0, 1.0));
-    let at = array<f32, 6>(l.stops.z, l.more_at.x, l.more_at.y, l.more_at.z, l.more_at.w, l.more_end.x);
-    let more = array<vec4<f32>, 5>(l.more[0], l.more[1], l.more[2], l.more[3], l.more[4]);
-    for (var i = 0; i < 5; i++) {
-        mixed = mix(mixed, premultiplied(more[i]), clamp((u - at[i]) / max(at[i + 1] - at[i], 1e-5), 0.0, 1.0));
+    let half = scene.layers[i].bounds.zw - scene.layers[i].edge.y;
+    var u = 0.0;
+    if kind > 2.5 {
+        u = length(p / half) / sqrt(2.0);
+    } else if kind > 1.5 {
+        u = length(p) / length(half);
+    } else {
+        let angle = scene.layers[i].turn.w;
+        let dir = vec2(sin(angle), -cos(angle));
+        u = dot(p, dir) / (2.0 * dot(half, abs(dir))) + 0.5;
+    }
+    let stops = scene.layers[i].stops.xyz;
+    let first = mix(premultiplied(scene.layers[i].color), premultiplied(scene.layers[i].color1), clamp((u - stops.x) / max(stops.y - stops.x, 1e-5), 0.0, 1.0));
+    var mixed = mix(first, premultiplied(scene.layers[i].color2), clamp((u - stops.y) / max(stops.z - stops.y, 1e-5), 0.0, 1.0));
+    let more_at = scene.layers[i].more_at;
+    var at = array<f32, 6>(stops.z, more_at.x, more_at.y, more_at.z, more_at.w, scene.layers[i].more_end.x);
+    for (var k = 0; k < 5; k++) {
+        mixed = mix(mixed, premultiplied(scene.layers[i].more[k]), clamp((u - at[k]) / max(at[k + 1] - at[k], 1e-5), 0.0, 1.0));
     }
     return vec4(mixed.rgb / max(mixed.a, 1e-5), mixed.a);
 }
@@ -107,29 +114,38 @@ fn over(top: vec4<f32>, a: f32, below: vec4<f32>) -> vec4<f32> {
 @fragment
 fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     var out = vec4<f32>(0.0);
-    for (var i = 0u; i < u32(scene.count.x); i++) {
-        let l = scene.layers[i];
-        let d = at.xy - l.bounds.xy;
-        let c = l.turn.x;
-        let s = l.turn.y;
+    let count = u32(scene.count.x);
+    for (var i = 0u; i < count; i++) {
+        let bounds = scene.layers[i].bounds;
+        let turn = scene.layers[i].turn;
+        let d = at.xy - bounds.xy;
+        let c = turn.x;
+        let s = turn.y;
         let p = vec2(c * d.x + s * d.y, c * d.y - s * d.x);
-        let half = l.bounds.zw;
-        var r = corner(l, p);
-        if l.turn.z > 0.5 {
+        let half = bounds.zw;
+        let ellipse = turn.z > 0.5;
+        var r = corner(i, p);
+        if ellipse {
             r = min(half.x, half.y);
         }
-        let cover = coverage(l, p, half, r);
-        let opacity = l.edge.x;
-        if l.shade.a > 0.0 {
-            let q = p - l.shadow.xy;
-            let a = blurred(q, half, r, max(l.shadow.z, 0.01)) * (1.0 - cover);
-            out = over(l.shade, l.shade.a * a * opacity, out);
+        let cover = coverage(ellipse, p, half, r);
+        let opacity = scene.layers[i].edge.x;
+        let shade = scene.layers[i].shade;
+        // Under a fully covered pixel the shadow cannot be seen, and it is the costly part.
+        if shade.a > 0.0 && cover < 1.0 {
+            let shadow = scene.layers[i].shadow;
+            let a = blurred(p - shadow.xy, half, r, max(shadow.z, 0.01)) * (1.0 - cover);
+            out = over(shade, shade.a * a * opacity, out);
         }
-        var paint = fill(l, p);
-        let border = l.edge.y;
+        if cover <= 0.0 {
+            continue;
+        }
+        var paint = fill(i, p);
+        let border = scene.layers[i].edge.y;
         if border > 0.0 {
-            let inner = coverage(l, p, half - border, max(r - border, 0.0));
-            paint = mix(l.edge_color + paint * (1.0 - l.edge_color.a), paint, inner);
+            let inner = coverage(ellipse, p, half - border, max(r - border, 0.0));
+            let edge = scene.layers[i].edge_color;
+            paint = mix(edge + paint * (1.0 - edge.a), paint, inner);
         }
         out = over(paint, paint.a * cover * opacity, out);
     }
