@@ -297,7 +297,11 @@ public sealed partial class MainWindow : Window
             return;
         }
         var clip = ClipAt(point.Position);
-        Select(clip?.Id);
+        // Moving the playhead keeps the selection. Escape clears it.
+        if (clip is not null)
+        {
+            Select(clip.Id);
+        }
         if (clip is null)
         {
             Timeline.CapturePointer(e.Pointer);
