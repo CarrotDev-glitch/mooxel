@@ -1,3 +1,11 @@
+# Latest: Phase 4 snapshot integrated (29 December 2026)
+- Applied the missing `phase4-timeline`, `phase4-trim`, `phase4-save`, and `phase4-tools` patches as separate commits
+  after the already-present shell and proxy-wait work. The result matches `repo/`, including `PROXY_HEIGHT = 1080`;
+  no branch-only Phase 4 work was discarded.
+- Validation and CI follow-up: pending in this session.
+
+---
+
 # Latest: move, snapping, roll, slip, slide (29 December 2026)
 - Added (`phase4-tools.patch`, applies after `phase4-save.patch`): drag a clip to move it; drags snap within 7 px
   to the playhead, keyframes and clip edges, else to whole frames (Alt drags freely). E rolls the cut to the
