@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -19,6 +20,16 @@ public sealed partial class MainWindow : Window
     private ulong message;
     // Set while the slider is moved by playback rather than by the user.
     private bool following;
+    private ulong opened;
+    private double duration;
+    private (double Start, double End, string Name)[] clips = [];
+    private readonly Microsoft.UI.Xaml.Shapes.Rectangle playhead = new()
+    {
+        Width = 2,
+        Fill = new SolidColorBrush(Microsoft.UI.Colors.OrangeRed),
+        IsHitTestVisible = false,
+    };
+    private const double Lane = 28;
 
     public MainWindow()
     {
@@ -61,6 +72,22 @@ public sealed partial class MainWindow : Window
             Note.Text = engine.Message();
         }
 
+        if (status.Opened != opened)
+        {
+            opened = status.Opened;
+            duration = status.Duration;
+            clips = engine.Clips().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Split('\t'))
+                .Select(p => (double.Parse(p[0], CultureInfo.InvariantCulture),
+                    double.Parse(p[1], CultureInfo.InvariantCulture), p[2]))
+                .ToArray();
+            DrawTimeline();
+        }
+        if (duration > 0)
+        {
+            Canvas.SetLeft(playhead, status.Time / duration * Timeline.ActualWidth);
+        }
+
         var ready = status.Duration > 0 && status.Busy == 0;
         PlayButton.IsEnabled = ready;
         Position.IsEnabled = ready;
@@ -98,6 +125,45 @@ public sealed partial class MainWindow : Window
     {
         var scale = Root.XamlRoot?.RasterizationScale ?? 1;
         engine.SetArea((uint)Math.Max(1, e.NewSize.Width * scale), (uint)Math.Max(1, e.NewSize.Height * scale));
+    }
+
+    private void DrawTimeline()
+    {
+        Timeline.Children.Clear();
+        Timeline.Height = clips.Length * Lane;
+        if (duration <= 0)
+        {
+            return;
+        }
+        var scale = Timeline.ActualWidth / duration;
+        for (var i = 0; i < clips.Length; i++)
+        {
+            var (start, end, name) = clips[i];
+            var clip = new Border
+            {
+                Width = Math.Max(2, (Math.Min(end, duration) - start) * scale),
+                Height = Lane - 4,
+                CornerRadius = new CornerRadius(4),
+                Background = new SolidColorBrush(Microsoft.UI.Colors.SteelBlue),
+                Child = new TextBlock { Text = name, FontSize = 12, Margin = new Thickness(6, 3, 6, 0) },
+            };
+            Canvas.SetLeft(clip, start * scale);
+            Canvas.SetTop(clip, i * Lane + 2);
+            Timeline.Children.Add(clip);
+        }
+        playhead.Height = Timeline.Height;
+        Timeline.Children.Add(playhead);
+    }
+
+    private void TimelineSizeChanged(object sender, SizeChangedEventArgs e) => DrawTimeline();
+
+    private void TimelinePointer(object sender, PointerRoutedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(Timeline);
+        if (duration > 0 && point.Properties.IsLeftButtonPressed && Timeline.ActualWidth > 0)
+        {
+            engine.Seek(Math.Clamp(point.Position.X / Timeline.ActualWidth, 0, 1) * duration);
+        }
     }
 
     private void PlayClicked(object sender, RoutedEventArgs e) => engine.PlayPause();

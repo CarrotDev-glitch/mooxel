@@ -34,6 +34,8 @@ pub struct Status {
     pub playing: u32,
     /// A file is being opened.
     pub busy: u32,
+    /// Goes up with every project opened.
+    pub opened: u64,
 }
 
 #[derive(Default)]
@@ -42,6 +44,8 @@ pub(crate) struct Shared {
     /// The newest frame as premultiplied BGRA, which is what a WinUI bitmap holds.
     pub pixels: Vec<u8>,
     pub message: String,
+    /// One line per clip, top layer first: start, end and name, with tabs between.
+    pub clips: String,
 }
 
 impl Shared {
@@ -205,6 +209,22 @@ pub unsafe extern "C" fn mx_engine_message(engine: *const Engine, text: *mut u8,
     end
 }
 
+/// Copies the clips as UTF-8 if all of them fit in `length` bytes. Returns the number of bytes they take.
+///
+/// # Safety
+/// `engine` must come from `mx_engine_new`; `text` must have room for `length` bytes, or be null.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_clips(engine: *const Engine, text: *mut u8, length: usize) -> usize {
+    let Some(engine) = engine.as_ref() else {
+        return 0;
+    };
+    let shared = lock(&engine.shared);
+    if !text.is_null() && shared.clips.len() <= length {
+        std::ptr::copy_nonoverlapping(shared.clips.as_ptr(), text, shared.clips.len());
+    }
+    shared.clips.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,6 +287,9 @@ mod tests {
         let opened = wait(engine, "opened", |s| s.busy == 0 && s.frame > 0);
         assert_eq!(opened.playing, 0);
         assert!(message(engine).starts_with("Preparing"), "{}", message(engine));
+        let mut clips = [0; 100];
+        let n = unsafe { mx_engine_clips(engine, clips.as_mut_ptr(), clips.len()) };
+        assert_eq!(&clips[..n], b"0.000\t4.000\tv0\n");
         wait(engine, "proxy", |_| message(engine) == "Preview ready.");
         unsafe { mx_engine_play_pause(engine) };
         wait(engine, "playing", |s| s.playing == 1 && s.time > 0.2);

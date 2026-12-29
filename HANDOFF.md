@@ -1,3 +1,12 @@
+# Latest: read-only timeline (28 December 2026)
+- ca46bf0 on `phase3-media` (PR #4, open): Ubuntu CI passed; Windows CI failed with STATUS_ACCESS_VIOLATION in the
+  `mx-engine` test process. Cause unknown, not addressed. Local build and owner's preview were fine.
+- Added (`phase4-timeline.patch`): clip lanes under the transport, playhead, click or drag to seek. No editing yet.
+- Checked on Linux: fmt, clippy, 127 tests. Not run: Windows build, WinUI app.
+- Next: the access violation (needs the CI log), then clip selection and trims.
+
+---
+
 # Latest: playback waits for the proxy (28 December 2026)
 - Owner's PC, RTX 3050: `effects_time` shapes now 0.6 to 0.8 ms (shape shader alone 11.6 ms). Slow shapes fixed.
 - Playback of a 2160x3840, 60 fps video stuttered with the CPU at 100%. The proxy folder held only `-540.mov`

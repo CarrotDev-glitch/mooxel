@@ -15,6 +15,7 @@ public struct Status
     public uint Height;
     public uint Playing;
     public uint Busy;
+    public ulong Opened;
 }
 
 /// <summary>The Rust engine (mx_engine). Playback runs on its own thread, so no call here waits for it.</summary>
@@ -44,6 +45,14 @@ public sealed class Engine : IDisposable
         return Encoding.UTF8.GetString(text, 0, (int)length);
     }
 
+    /// <summary>One line per clip, top layer first: start, end and name, with tabs between.</summary>
+    public string Clips()
+    {
+        var text = new byte[(int)mx_engine_clips(Handle, null, 0)];
+        var length = (int)mx_engine_clips(Handle, text, (nuint)text.Length);
+        return length <= text.Length ? Encoding.UTF8.GetString(text, 0, length) : "";
+    }
+
     public void Dispose()
     {
         if (handle != IntPtr.Zero)
@@ -63,5 +72,6 @@ public sealed class Engine : IDisposable
     [DllImport(Library)] private static extern void mx_engine_area(IntPtr engine, uint width, uint height);
     [DllImport(Library)] private static extern void mx_engine_status(IntPtr engine, out Status status);
     [DllImport(Library)] private static extern int mx_engine_frame(IntPtr engine, byte[] pixels, nuint length);
+    [DllImport(Library)] private static extern nuint mx_engine_clips(IntPtr engine, byte[]? text, nuint length);
     [DllImport(Library)] private static extern nuint mx_engine_message(IntPtr engine, byte[] text, nuint length);
 }

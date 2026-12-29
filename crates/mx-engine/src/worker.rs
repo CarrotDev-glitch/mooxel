@@ -7,7 +7,7 @@ use mx_audio::Stereo;
 use mx_media::{Media, Tools};
 use mx_model::Project;
 use mx_play::{fit, load, Clock, Pacer};
-use mx_render::scene::{artboard, Options};
+use mx_render::scene::{artboard, clips, Options};
 use mx_render::Gpu;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -64,6 +64,17 @@ fn open(path: PathBuf, shared: &Mutex<Shared>) -> Result<Open, String> {
         pacer: Pacer::default(),
         reported: Vec::new(),
     })
+}
+
+/// The lines of `Shared::clips`. A layer without a row is shown all the way through.
+fn timeline(project: &Project, duration: f64) -> String {
+    let rows = clips(project);
+    let line = |layer: &mx_model::Layer| {
+        let (start, end) = rows.get(&layer.id).map_or((0.0, duration), |c| (c.start, c.end));
+        let name = layer.name.as_deref().unwrap_or(&layer.id.0).replace(['\t', '\n', '\r'], " ");
+        format!("{start:.3}\t{end:.3}\t{name}\n")
+    };
+    project.layers.iter().rev().map(line).collect()
 }
 
 /// Straight RGBA to premultiplied BGRA.
@@ -153,6 +164,8 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                     match opened {
                         Ok(opened) => {
                             status.status.duration = opened.duration;
+                            status.status.opened += 1;
+                            status.clips = timeline(&opened.project, opened.duration);
                             current = Some(opened);
                         }
                         Err(why) => status.say(format!("Cannot open {}: {why}", path.display())),

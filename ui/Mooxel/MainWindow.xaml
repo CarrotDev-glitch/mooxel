@@ -7,6 +7,7 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <Grid x:Name="Stage" Background="#FF101010" SizeChanged="StageSizeChanged">
@@ -28,6 +29,11 @@
             <TextBlock x:Name="Clock" Grid.Column="3" Text="0.00 / 0.00 s" VerticalAlignment="Center" />
         </Grid>
 
-        <TextBlock x:Name="Note" Grid.Row="2" Margin="12,0,12,8" TextWrapping="Wrap" MaxLines="3" Opacity="0.7" />
+        <ScrollViewer Grid.Row="2" MaxHeight="168" Margin="12,0,12,8">
+            <Canvas x:Name="Timeline" Background="#FF1C1C1C" SizeChanged="TimelineSizeChanged"
+                    PointerPressed="TimelinePointer" PointerMoved="TimelinePointer" />
+        </ScrollViewer>
+
+        <TextBlock x:Name="Note" Grid.Row="3" Margin="12,0,12,8" TextWrapping="Wrap" MaxLines="3" Opacity="0.7" />
     </Grid>
 </Window>
