@@ -2,7 +2,7 @@
 //! which also makes undo exact.
 use crate::timeline::{px, setting};
 use crate::view::{camel, BASE_PROPS};
-use crate::{clips, css, headers, Command, Effect, Error, Format, Geometry, LayerId, Mask, Project, Row, ThreeD};
+use crate::{clips, css, headers, marks, Command, Effect, Error, Format, Geometry, LayerId, Mask, Project, Row, ThreeD};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Number, Value};
 
@@ -99,6 +99,25 @@ pub enum Edit {
     Reorder {
         id: LayerId,
         up: bool,
+    },
+    /// Add or take away the marker on this frame.
+    Marker {
+        at: f64,
+    },
+    InOut {
+        mark_in: Option<f64>,
+        mark_out: Option<f64>,
+    },
+    /// Move several clips together.
+    MoveClips {
+        ids: Vec<LayerId>,
+        by: f64,
+    },
+    /// Move the keyframes on one frame, or delete them.
+    Keys {
+        id: LayerId,
+        from: f64,
+        to: Option<f64>,
     },
 }
 
@@ -508,6 +527,10 @@ impl Edit {
                 clips::duplicate(p, undo, ids)?;
                 Vec::new()
             }
+            Edit::Marker { at } => marks::marker(p, *at)?,
+            Edit::InOut { mark_in, mark_out } => marks::in_out(p, *mark_in, *mark_out)?,
+            Edit::MoveClips { ids, by } => marks::shift(p, ids, *by)?,
+            Edit::Keys { id, from, to } => marks::keys(p, id, *from, *to)?,
             Edit::Rename { id, name } => {
                 headers::rename(p, undo, id, name)?;
                 Vec::new()

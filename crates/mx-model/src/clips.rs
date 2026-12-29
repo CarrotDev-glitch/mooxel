@@ -26,13 +26,13 @@ fn data<'a>(p: &'a Project, id: &LayerId, key: &str) -> Option<&'a str> {
 }
 
 /// The clip whose keyframes this one shows. Parts of a split clip share one set.
-fn key_owner(p: &Project, id: &LayerId) -> LayerId {
+pub(crate) fn key_owner(p: &Project, id: &LayerId) -> LayerId {
     let exists = |key| data(p, id, key).map(|s| LayerId(s.into())).filter(|i| p.layer(i).is_some());
     exists("segSt").or_else(|| exists("segOf")).unwrap_or_else(|| id.clone())
 }
 
 /// Give every clip that shows the keyframes of `owner` the same ones.
-fn share_keys(p: &Project, owner: &LayerId, keys: &BTreeMap<String, Vec<Key>>) -> Vec<Command> {
+pub(crate) fn share_keys(p: &Project, owner: &LayerId, keys: &BTreeMap<String, Vec<Key>>) -> Vec<Command> {
     let sharing = p.ids().into_iter().filter(|i| key_owner(p, i) == *owner);
     sharing
         .flat_map(|id| {

@@ -19,6 +19,7 @@ pub(crate) enum Command {
     Trim(String, u32, f64),
     Clip(String, u32),
     Layer(String, u32, String),
+    Timeline(String, u32, f64, f64),
     Undo,
     Redo,
     /// To this file, or with `None` to the one the project came from.
@@ -60,6 +61,8 @@ pub(crate) struct Shared {
     /// One line per clip, top layer first, with tabs between: id, lane from the top, start, end, how far each edge
     /// can be dragged, 1 if it can be trimmed (else 0), keyframe times with commas between, and name.
     pub clips: String,
+    /// "in, out, markers" with tabs between.
+    pub marks: String,
 }
 
 impl Shared {
@@ -213,6 +216,22 @@ pub unsafe extern "C" fn mx_engine_layer(engine: *const Engine, id: *const c_cha
     }
 }
 
+/// `how`: 0 toggle a marker at `a`, 1 in point at `a`, 2 out point at `a`, 3 clear both, 4 move clips by `a`,
+/// 5 move keyframes from `a` to `b`, 6 delete keyframes at `a`, 7 volume `a` percent.
+/// `ids` are layer ids with line breaks between.
+///
+/// # Safety
+/// `engine` must come from `mx_engine_new`; `ids` must be a NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_timeline(engine: *const Engine, ids: *const c_char, how: u32, a: f64, b: f64) {
+    let (Some(engine), false) = (engine.as_ref(), ids.is_null()) else {
+        return;
+    };
+    if let (Ok(ids), true) = (CStr::from_ptr(ids).to_str(), a.is_finite() && b.is_finite()) {
+        engine.send(Command::Timeline(ids.into(), how, a, b));
+    }
+}
+
 /// # Safety
 /// `engine` must come from `mx_engine_new`.
 #[no_mangle]
@@ -326,6 +345,22 @@ pub unsafe extern "C" fn mx_engine_clips(engine: *const Engine, text: *mut u8, l
     shared.clips.len()
 }
 
+/// The in point, out point and markers, copied like `mx_engine_clips`.
+///
+/// # Safety
+/// `engine` must come from `mx_engine_new`; `text` must have room for `length` bytes, or be null.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_marks(engine: *const Engine, text: *mut u8, length: usize) -> usize {
+    let Some(engine) = engine.as_ref() else {
+        return 0;
+    };
+    let shared = lock(&engine.shared);
+    if !text.is_null() && shared.marks.len() <= length {
+        std::ptr::copy_nonoverlapping(shared.marks.as_ptr(), text, shared.marks.len());
+    }
+    shared.marks.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -402,7 +437,7 @@ mod tests {
         let opened = wait(engine, "opened", |s| s.busy == 0 && s.frame > 0);
         assert_eq!((opened.playing, opened.has_file), (0, 0));
         assert!(message(engine).starts_with("Preparing"), "{}", message(engine));
-        assert_eq!(clips(engine), "v0\t0\t0.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t0.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\tv0\n");
         // Ask only after the open state has made the proxy wait explicit.
         unsafe { mx_engine_play_pause(engine) };
         let blocked = wait(engine, "blocked", |s| s.playing == 0);
@@ -417,17 +452,17 @@ mod tests {
         // `[` at the playhead, then a dragged right edge.
         unsafe { mx_engine_trim(engine, v0.as_ptr(), 0, 0.0) };
         wait(engine, "trim", |s| s.revision == before.revision + 1 && s.frame > before.frame);
-        assert_eq!(clips(engine), "v0\t0\t1.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t1.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\tv0\n");
         unsafe { mx_engine_trim(engine, v0.as_ptr(), 5, 59.0) };
         wait(engine, "drag", |s| s.revision == before.revision + 2);
-        assert_eq!(clips(engine), "v0\t0\t1.000\t59.000\t0.000\t60.000\t1\t\t0\t0\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t1.000\t59.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\tv0\n");
         unsafe { mx_engine_undo(engine) };
         unsafe { mx_engine_undo(engine) };
         wait(engine, "undo", |s| s.revision == before.revision + 4);
-        assert_eq!(clips(engine), "v0\t0\t0.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t0.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\tv0\n");
         unsafe { mx_engine_redo(engine) };
         wait(engine, "redo", |s| s.revision == before.revision + 5);
-        assert_eq!(clips(engine), "v0\t0\t1.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t1.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\tv0\n");
         // What cannot be done is said, and changes nothing.
         unsafe { mx_engine_redo(engine) };
         unsafe { mx_engine_redo(engine) };
@@ -439,7 +474,7 @@ mod tests {
         let saved = wait(engine, "save", |s| s.saves == 1 && s.unsaved == 0 && s.has_file == 1);
         unsafe { mx_engine_open(engine, name.as_ptr()) };
         wait(engine, "reopened", |s| s.busy == 0 && s.revision == saved.revision + 1);
-        assert_eq!(clips(engine), "v0\t0\t1.000\t59.000\t0.000\t60.000\t1\t\t0\t0\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t1.000\t59.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\tv0\n");
         unsafe { mx_engine_free(engine) };
         std::fs::remove_dir_all(folder).unwrap();
     }
@@ -503,7 +538,7 @@ mod tests {
         unsafe { mx_engine_open(engine, name(&other).as_ptr()) };
         wait(engine, "reopened", |s| s.busy == 0 && s.revision == 7);
         assert_eq!(clips(engine), before);
-        assert_eq!(before, "a\t0\t0.000\t2.000\t0.000\t10.000\t1\t\t0\t0\ta\n");
+        assert_eq!(before, "a\t0\t0.000\t2.000\t0.000\t10.000\t1\t\t0\t0\t-\t100\ta\n");
 
         // A duplicate shares the track; splitting and deleting the copy with its gap leave the first clip.
         unsafe { mx_engine_clip(engine, a.as_ptr(), 3) };

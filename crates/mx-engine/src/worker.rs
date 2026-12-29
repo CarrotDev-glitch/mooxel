@@ -194,7 +194,16 @@ fn timeline(open: &Open) -> String {
         };
         let hidden = u8::from(flag("visible") == Some(false));
         let locked = u8::from(flag("locked") == Some(true));
-        format!("{id}\t{lane}\t{start:.3}\t{end:.3}\t{low:.3}\t{high:.3}\t{trims}\t{keys}\t{hidden}\t{locked}\t{name}\n")
+        let media = layer.extra.get("media");
+        let kind = match media.and_then(|m| m["kind"].as_str()) {
+            Some("audio") => "a",
+            Some("video") => "v",
+            _ => "-",
+        };
+        let volume = media.and_then(|m| m["data"]["vVol"].as_str()?.parse::<f64>().ok()).unwrap_or(100.0);
+        format!(
+            "{id}\t{lane}\t{start:.3}\t{end:.3}\t{low:.3}\t{high:.3}\t{trims}\t{keys}\t{hidden}\t{locked}\t{kind}\t{volume:.0}\t{name}\n"
+        )
     };
     project.layers.iter().rev().map(line).collect()
 }
@@ -233,9 +242,71 @@ fn trim(open: &mut Open, id: &LayerId, how: u32, time: f64) -> Result<bool, Erro
     Ok(true)
 }
 
+/// Layer ids with line breaks between.
+fn ids_of(text: &str) -> Vec<LayerId> {
+    text.lines().filter(|i| !i.is_empty()).map(|i| LayerId(i.into())).collect()
+}
+
+/// `how` as in `mx_engine_timeline`. Returns whether anything changed.
+fn timeline_edit(open: &mut Open, ids: String, how: u32, a: f64, b: f64) -> Result<bool, Error> {
+    let first = || ids_of(&ids).into_iter().next().ok_or(Error::Invalid("Select a clip first."));
+    let (mark_in, mark_out) = open.session.project().in_out();
+    let edit = match how {
+        0 => Edit::Marker { at: a },
+        1 => Edit::InOut {
+            mark_in: Some(a),
+            mark_out: mark_out.filter(|o| *o > a),
+        },
+        2 => Edit::InOut {
+            mark_in: mark_in.filter(|i| *i < a),
+            mark_out: Some(a),
+        },
+        3 => Edit::InOut {
+            mark_in: None,
+            mark_out: None,
+        },
+        4 => Edit::MoveClips { ids: ids_of(&ids), by: a },
+        5 => Edit::Keys {
+            id: first()?,
+            from: a,
+            to: Some(b),
+        },
+        6 => Edit::Keys {
+            id: first()?,
+            from: a,
+            to: None,
+        },
+        7 => {
+            let id = first()?;
+            let tree = open.session.project().state("t", &LayerId("m".into()));
+            if tree.and_then(|m| m.get(&id.0)?.get("locked")?.as_bool()) == Some(true) {
+                return Err(Error::Invalid("The clip is locked."));
+            }
+            Edit::MediaData {
+                id,
+                key: "vVol".into(),
+                value: Some(format!("{}", a.clamp(0.0, 100.0).round())),
+            }
+        }
+        _ => return Err(Error::Invalid("Unknown timeline operation.")),
+    };
+    open.session.execute(Change::Edit(edit))?;
+    open.versions.edit();
+    Ok(true)
+}
+
+/// "in, out, markers" with tabs between; an unset point is empty, markers have commas between.
+fn marks(open: &Open) -> String {
+    let project = open.session.project();
+    let (mark_in, mark_out) = project.in_out();
+    let one = |v: Option<f64>| v.map(|v| format!("{v:.3}")).unwrap_or_default();
+    let markers = project.markers().iter().map(|t| format!("{t:.3}")).collect::<Vec<_>>().join(",");
+    format!("{}\t{}\t{markers}", one(mark_in), one(mark_out))
+}
+
 /// `how` as in `mx_engine_clip`. An empty `id` splits every clip under the playhead.
 fn clip(open: &mut Open, id: String, how: u32) -> Result<(), Error> {
-    let ids: Vec<LayerId> = Some(id).filter(|i| !i.is_empty()).map(LayerId).into_iter().collect();
+    let ids = ids_of(&id);
     let edit = match how {
         0 => Edit::Split {
             ids,
@@ -282,10 +353,11 @@ fn edited(open: &mut Open, shared: &Mutex<Shared>) {
         Err(why) => lock(shared).say(format!("Sound not updated: {why}")),
     }
     open.pacer.redraw();
-    let clips = timeline(open);
+    let (clips, marked) = (timeline(open), marks(open));
     saving(open, shared);
     let mut shared = lock(shared);
     shared.clips = clips;
+    shared.marks = marked;
     shared.status.revision += 1;
 }
 
@@ -383,6 +455,7 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                 Command::Open(path) => {
                     let opened = open(path.clone(), shared);
                     let clips = opened.as_ref().map(timeline).unwrap_or_default();
+                    let marked = opened.as_ref().map(marks).unwrap_or_default();
                     let mut status = lock(shared);
                     status.status.busy = 0;
                     match opened {
@@ -390,6 +463,7 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                             status.status.duration = opened.duration;
                             status.status.revision += 1;
                             status.clips = clips;
+                            status.marks = marked;
                             status.status.unsaved = 0;
                             status.status.has_file = u32::from(opened.file.is_some());
                             current = Some(opened);
@@ -439,6 +513,15 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                     if let Some(open) = &mut current {
                         match clip(open, id, how) {
                             Ok(()) => edited(open, shared),
+                            Err(why) => lock(shared).say(refusal(why)),
+                        }
+                    }
+                }
+                Command::Timeline(ids, how, a, b) => {
+                    if let Some(open) = &mut current {
+                        match timeline_edit(open, ids, how, a, b) {
+                            Ok(true) => edited(open, shared),
+                            Ok(false) => {}
                             Err(why) => lock(shared).say(refusal(why)),
                         }
                     }

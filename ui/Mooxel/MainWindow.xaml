@@ -21,6 +21,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Button x:Name="OpenButton" Content="Open" Click="OpenClicked" IsTabStop="False" AllowFocusOnInteraction="False" />
             <Button x:Name="SaveButton" Grid.Column="1" Content="Save" Click="SaveClicked" IsEnabled="False"
@@ -29,10 +30,17 @@
                     IsTabStop="False" AllowFocusOnInteraction="False" />
             <Slider x:Name="Position" Grid.Column="3" Minimum="0" Maximum="1" StepFrequency="0.001" IsEnabled="False"
                     IsThumbToolTipEnabled="False" IsTabStop="False" VerticalAlignment="Center" ValueChanged="PositionChanged" />
+            <ToggleButton x:Name="SnapButton" Grid.Column="5" Content="Snap" IsChecked="True" IsTabStop="False"
+                          AllowFocusOnInteraction="False" />
             <TextBlock x:Name="Clock" Grid.Column="4" Text="0.00 / 0.00 s" VerticalAlignment="Center" />
         </Grid>
 
-        <ScrollViewer Grid.Row="2" MaxHeight="168" Margin="12,0,12,8">
+        <Grid Grid.Row="2" Margin="12,0,12,8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <ScrollViewer MaxHeight="168">
             <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="220" />
@@ -41,9 +49,12 @@
             <Canvas x:Name="Headers" Background="#FF242424" VerticalAlignment="Top" />
             <Canvas x:Name="Timeline" Grid.Column="1" Background="#FF1C1C1C" SizeChanged="TimelineSizeChanged"
                     PointerPressed="TimelinePressed" PointerMoved="TimelineMoved" PointerReleased="TimelineReleased"
-                    PointerCaptureLost="TimelineCaptureLost" />
+                    PointerCaptureLost="TimelineCaptureLost" PointerWheelChanged="TimelineWheel" />
             </Grid>
         </ScrollViewer>
+        <ScrollBar x:Name="Scroll" Grid.Row="1" Margin="220,0,0,0" Orientation="Horizontal" IndicatorMode="MouseIndicator"
+                   IsTabStop="False" ValueChanged="ScrollChanged" />
+        </Grid>
 
         <TextBlock x:Name="Note" Grid.Row="3" Margin="12,0,12,8" TextWrapping="Wrap" MaxLines="3" Opacity="0.7" />
     </Grid>

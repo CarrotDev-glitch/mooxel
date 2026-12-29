@@ -1,3 +1,28 @@
+# Latest: slices 3 and 4 built (rest of the timeline) (29 December 2026)
+
+## State
+- `phase4-split`: one commit on top of slice 2, handed over as a patch.
+- Linux: `cargo test --all` 153 passed (timeline test rerun alone after a test-only fix), clippy `-D warnings` and fmt
+  clean, release `mx-engine` and `EngineCheck` pass.
+- NOT compiled or run: all WinUI code, now including `MainWindow.Timeline.cs`. Windows build and hand test needed.
+
+## Done
+- `mx-model/marks.rs`: markers (`p1.markers`), in/out (`p1.io`), moving several clips, moving and deleting keys.
+  `mx_engine_timeline`, `mx_engine_marks`. Clip lines: `... hidden locked kind volume name`.
+- UI: ruler, zoom (Ctrl+wheel, + -, Shift+Z), scrollbar, follow, Left/Right (Shift: 10), Home/End, PageUp/Down, J K L,
+  snap button and N, M, I, O, Alt+X, Ctrl+click, Ctrl+Shift+click on sound, box select, Ctrl+A, group move,
+  key diamonds (drag, Del), volume line, Ctrl+Alt(+Shift)+, . for 10-frame slip (slide).
+- Markers, in/out and keys match in the patched HTML editor after reload.
+
+## Gaps
+- J/L faster than 1x and backwards step the picture by seeking, without sound. K+J/L frame step not done.
+- In/out do not loop playback or limit export.
+- Keys are not moved by group drag (same as a single drag).
+
+## Next: slice 5 (inspector).
+
+---
+
 # Latest: slice 2 built (layer headers) (29 December 2026)
 
 ## State

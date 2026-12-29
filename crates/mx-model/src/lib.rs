@@ -7,6 +7,7 @@ pub mod easing;
 mod edit;
 mod headers;
 mod history;
+mod marks;
 mod project;
 pub mod sample;
 mod store;

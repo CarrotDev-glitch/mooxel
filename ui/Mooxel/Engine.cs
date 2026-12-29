@@ -56,6 +56,18 @@ public enum LayerOp : uint
     Down,
 }
 
+public enum TimelineOp : uint
+{
+    Marker,
+    In,
+    Out,
+    ClearInOut,
+    MoveClips,
+    MoveKeys,
+    DeleteKeys,
+    Volume,
+}
+
 /// <summary>The Rust engine (mx_engine). Playback runs on its own thread, so no call here waits for it.</summary>
 public sealed class Engine : IDisposable
 {
@@ -91,6 +103,18 @@ public sealed class Engine : IDisposable
     public void EditClip(string id, ClipOp how) => mx_engine_clip(Handle, id, (uint)how);
     /// <summary>Renames, hides, locks or moves the track of a layer.</summary>
     public void EditLayer(string id, LayerOp how, string name = "") => mx_engine_layer(Handle, id, (uint)how, name);
+    /// <summary>Markers, in and out, moving several clips, keyframes and volume. `ids` have line breaks between.</summary>
+    public void EditTimeline(string ids, TimelineOp how, double a = 0, double b = 0) =>
+        mx_engine_timeline(Handle, ids, (uint)how, a, b);
+
+    /// <summary>In point, out point (empty if unset) and marker times, with tabs between.</summary>
+    public string Marks()
+    {
+        var text = new byte[(int)mx_engine_marks(Handle, null, 0)];
+        var length = (int)mx_engine_marks(Handle, text, (nuint)text.Length);
+        return length <= text.Length ? Encoding.UTF8.GetString(text, 0, length) : "";
+    }
+
     public void Undo() => mx_engine_undo(Handle);
     public void Redo() => mx_engine_redo(Handle);
 
@@ -98,7 +122,7 @@ public sealed class Engine : IDisposable
     public void Save(string? path = null) => mx_engine_save(Handle, path);
 
     /// <summary>One line per clip, top layer first, with tabs between: id, lane, start, end, how far each edge can be
-    /// dragged, 1 if it can be trimmed (else 0), keyframe times with commas between, 1 if hidden, 1 if locked, and name.</summary>
+    /// dragged, 1 if it can be trimmed (else 0), keyframe times with commas between, 1 if hidden, 1 if locked, a/v/- for sound, video or other, volume percent, and name.</summary>
     public string Clips()
     {
         var text = new byte[(int)mx_engine_clips(Handle, null, 0)];
@@ -129,6 +153,8 @@ public sealed class Engine : IDisposable
     [DllImport(Library)] private static extern void mx_engine_trim(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, uint how, double time);
     [DllImport(Library)] private static extern void mx_engine_clip(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, uint how);
     [DllImport(Library)] private static extern void mx_engine_layer(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, uint how, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+    [DllImport(Library)] private static extern nuint mx_engine_marks(IntPtr engine, byte[]? text, nuint length);
+    [DllImport(Library)] private static extern void mx_engine_timeline(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string ids, uint how, double a, double b);
     [DllImport(Library)] private static extern void mx_engine_undo(IntPtr engine);
     [DllImport(Library)] private static extern void mx_engine_redo(IntPtr engine);
     [DllImport(Library)] private static extern void mx_engine_save(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string? path);
