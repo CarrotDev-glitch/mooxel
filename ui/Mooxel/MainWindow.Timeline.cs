@@ -87,7 +87,11 @@ public sealed partial class MainWindow
         var at = X(anchor);
         // Up to 60 pixels for each frame, and never less than eight times, however short the video.
         var most = Math.Max(8, 60 * duration / Frame / Timeline.ActualWidth);
-        zoom = Math.Clamp(zoom * factor, 1, most);
+        // Out until the clip reaching furthest ends halfway across.
+        var end = clips.Where(c => c.Id != "el-bg" && c.Trims).Select(c => Math.Min(c.End, duration))
+            .DefaultIfEmpty(duration).Max();
+        var least = end > 0 ? Math.Min(1, duration / (2 * end)) : 1;
+        zoom = Math.Clamp(zoom * factor, least, most);
         scroll = anchor - at / Scale;
         DrawTimeline();
     }
@@ -208,7 +212,8 @@ public sealed partial class MainWindow
         Shortcut((VirtualKey)187, () => Zoom(1.5, engine.Status().Time), shift);
         Shortcut(VirtualKey.Add, () => Zoom(1.5, engine.Status().Time));
         Shortcut(VirtualKey.Subtract, () => Zoom(1 / 1.5, engine.Status().Time));
-        Shortcut(VirtualKey.Z, () => Zoom(0, 0), shift);
+        // The whole timeline, filling the width.
+        Shortcut(VirtualKey.Z, () => Zoom(1 / zoom, 0), shift);
         Shortcut(VirtualKey.A, () =>
         {
             picked.UnionWith(clips.Where(c => c.Id != "el-bg" && c.Trims).Select(c => c.Id));

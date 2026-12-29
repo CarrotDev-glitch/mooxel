@@ -1,3 +1,10 @@
+# Latest: zoom out past fit (29 December 2026)
+
+- Zooming out goes on until the furthest clip ends halfway across. Shift+Z still fits the timeline to the width.
+  One commit, as a patch. Not built or run on Windows.
+
+---
+
 # Latest: Ctrl+wheel over the whole timeline (29 December 2026)
 
 - Ctrl+wheel was heard only over the lanes canvas. Now over the layer names, the space under the lanes and the
