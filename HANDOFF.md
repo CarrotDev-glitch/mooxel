@@ -1,3 +1,123 @@
+# Latest: Inspector + Timeline research; NO CODE CHANGED (29 December 2026)
+
+## Next session: start here
+**Do not audit again. Do not re-read the whole code or HTML editor. This entry is the map. Start writing slice 1.**
+The owner is short on tokens: build one slice, test, commit, hand over its patch, then start the next.
+Owner's request: "Complete all of Inspector and Timeline", no mistakes.
+
+## State
+- Base: `phase3-media` at `d9616a4` (same as package `_33` `repo/`). This entry is the only change on top.
+- PR #4 into `main` open, not merged (from the last handoff, not re-checked). `main` is `1f2de7f`.
+- CI on `d9616a4`, last seen: one Ubuntu job passed, other jobs incl. Windows still running. `c50a84c`: not read.
+- Linux, this base: build OK, `cargo test --all` 142 passed. Clippy, fmt, `EngineCheck` not run this session.
+
+## Sandbox setup (worked)
+    apt-get update
+    apt-get install -y rustc-1.97 cargo-1.97 rust-1.97-clippy rustfmt-1.97 mesa-vulkan-drivers libvulkan1 dotnet-sdk-10.0 libasound2-dev pkg-config
+    export PATH=/usr/lib/rust-1.97/bin:$PATH MOOXEL_REQUIRE_FFMPEG=1     # ffmpeg already installed
+    timeout 290 cargo build --all-targets > /tmp/build.log 2>&1          # 1 core: run again until it finishes
+    timeout 290 cargo test --all --no-fail-fast > /tmp/test.log 2>&1
+- NuGet is blocked, so WinUI cannot compile here; Windows CI is the real check. PyPI wheels `winui3-Microsoft.UI.Xaml`
+  (`.Controls`, `.Input`, `.Controls.Primitives`) download with `pip download --no-deps --only-binary=:all:
+  --platform win_amd64 --python-version 3.12`. Not opened: that they hold usable type stubs is unconfirmed.
+- HTML editor runs headless: copy `kit/tests/golden/app-original.html`; Playwright at
+  `/usr/local/lib/node_modules_global/playwright`, args `--use-gl=angle --use-angle=swiftshader
+  --enable-unsafe-swiftshader --allow-file-access-from-files`; abort http requests; wait for `window.MFTemplates`;
+  `MFTemplates.loadStrict(json)`; mouse-click a `.scene-el` to fill the inspector (`MF.select` does not).
+- Round trip of a saved `mooxel.project` (never done): `app-original.html` opens only templates. Inject
+  `kit/editor-save-fix/save.js`, call `_mfAutosave.openText(text)`, reload.
+
+## Code map
+- `mx-model/command.rs`: `Command` (AddLayer, RemoveLayer, MoveLayer, SetName, SetField, SetKeys, SetPath, Batch);
+  `apply` returns the inverse. `SetPath` is internal (`check_public` refuses it), so new operations go in `Edit`.
+- `mx-model/edit.rs`: `Edit` = Geometry, Style, Text, Effects, Masks, Blend, ThreeD, MediaData (refuses
+  vIn/vOut/vAnchor), ClipRange, ClipShift, ClipSlip. Helpers `data_writes`, `style_writes`, `media_data`,
+  `row_write`, `clip_shift`, `MIRRORS`. Typed edits write all copies.
+- `mx-model/timeline.rs`: `rows()` (EMPTY for templates: no trimmable clips), `track()` (`segOf`), `drag_limits`,
+  `trim()`, test helper `project()`. `view.rs`: geometry, style, effects, masks, blend, data_attr.
+  `history.rs`: `Session`. `css.rs`: `declarations`, `set`, `check`.
+- `mx-import/src/lib.rs` `export`: `register_new_layers` adds only `state.v` and `state.x` for new layers. It does
+  NOT add `state.c`, `b`, `t`, `k.dp`, `g` or `p1.*`; new operations must write them. `prune` removes only ids
+  present at import, so delete must remove state itself (layers made by split would be missed).
+- `mx-engine/lib.rs`: C functions, `Status` (mirrored in `Engine.cs`), clip lines
+  `id lane start end low high trims keys name` (tabs). `worker.rs`: command loop, `Versions`, `trim()`, `edited()`,
+  `timeline()`, `refusal()`. A new call needs: `Command` + extern fn, worker arm, `Engine.cs` DllImport,
+  `ui/EngineCheck/Program.cs`.
+- `ui/Mooxel`: `MainWindow.xaml` (rows: preview, transport, timeline, note), `MainWindow.xaml.cs` (`Clip.Parse`,
+  `DrawTimeline`, pointer handlers, `Snapped`, `Shortcut`, `Save`/`Keep`). WindowsAppSDK 2.7.2. No `app.manifest`.
+
+## Renderer (`mx-render/src/scene.rs`, `scene/content.rs`)
+- Keys read: `posX posY width height` (% of artboard), `rotation` (deg), `scale`, `opacity` (%), `blend`.
+  Keyed rotation or scale replaces the whole CSS transform with rotate + scale.
+- Artboard px: 16:9 560x315, 1:1 400x400, 9:16 220x391, 4:5 320x400; template `canvas.ref`.
+- Hidden when `state.t.m[id].visible == false`; solo from `p1.trk`. Order: layer array, stable sort by `z-index`.
+- NOT drawn: text, button, icon, model3d, group, comp, fx. So Typography edits would not show (Phase 6).
+- Fill: `background-image` gradient, else `background`, else `background-color`; `border`; `border-radius`.
+  Path shapes (`data-mfPath`) take fill/stroke from the `.mf-shape-fill` / `.mf-shape-stroke` markup in `html`
+  (templates: `path`, `stroke`), so CSS background/border edits do not affect mooxel.project path shapes.
+
+## Project state shapes (`mooxel.project`, seen in `mx-import/tests/data/video.mooxel.json`)
+- `state.c`: `[{id:"row-bg",left:"0px",width:"1380px"},{id:"row-<id>",left,width}]`
+- `state.b[id]`: `{left,top,width,height,transform,opacity,translate}`
+- `state.t`: `{m:{id:{id,kind:"layer",type,visible,locked,renamed,name}}, k:{root:[ids],id:[]}, p:{id:"root"}}`
+- `state.v`: `{ids:[..], d:{id:{m:{vMuted,vAnchor,vIn,vOut,vLoop}, s:segOf, op, r:[in,out]}}}`
+- `state.k.dp[id]: ""`; `state.s[id]` keys; `p1.trk[id]: {mute,solo}`; `p1.markers`; `p1.io: {in,out}`
+- Lock is also layer `cls: true` and class `mf-locked`. New layer ids are `el-new-N`.
+
+## HTML editor behaviour (line numbers in `app-original.html`)
+- Split (`splitClip` 14523): refuse within 0.04 s of an edge. Copy goes right after the original, gets the keys,
+  name without " Copy", `data.segOf` = original's segOf or id, `data.mfOp="1"`. Video/audio:
+  `mid = vIn + max(0, t - vAnchor) * vSpeed`; first `vOut = max(vIn+0.05, mid)`; second `vIn = mid, vAnchor = t`;
+  remove `vFadeOut,vTrOut` from the first, `vFadeIn,vTrIn` from the second. Rows `[in,t]`, `[t,out]`.
+  S splits the selected clips, else every clip under the playhead except the background.
+- Delete (`deleteClips`, after 14600): skips locked. Ripple: merge the deleted ranges, last first, move EVERY clip
+  on all tracks starting at or after each range end back by its length, with `vAnchor` and ALL their keys.
+- Duplicate (`duplicateClips`): paste at the selection's latest end, same track (`segOf` = root), keys inside
+  [in,out] copied and shifted (`dupKeysInto` adds boundary keys); lengthens the project if needed.
+- Freeze (`freezeFrame`, 2 s): split, third layer `vFreeze=1, vIn=srcT, vOut=srcT+0.05, vAnchor=t, vSpeed=1,
+  vMuted=1, vLoop=1`, no fades; later clips ripple by 2 s. Detach audio: new audio layer copying
+  `vIn vOut vSpeed vVol vLoop vAnchor vFadeIn vFadeOut`; video gets `vMuted=1, vDetached=1`.
+- `p1` collector 39366. Marker fields not read (popup at 39198: name, length).
+
+## Inspector in the HTML editor
+- Shape: Transform (X Y W H %, aspect link, rotation, scale; keyframe diamond each); Shape (radius px, per-corner);
+  Appearance (opacity slider+key, Shadow None/Soft/Hard, Glow None/Subtle/Strong, blend+key); Fill & outline
+  (Gradient/Solid/None, colour, outline None/Solid/Dashed/Dotted, width, colour); Extra fills & strokes; Motion path;
+  Masks; Track Matte; Light Options.
+- Text: Typography (font, weight, size, width, leading, tracking, word, align, style, case, features, box,
+  vertical, paragraph, indent, colour, opacity, swatches, gradient/outline/shadow/highlight), then as above.
+- Video/audio inspector: NOT captured (`_mfVidInspect`).
+- Keyable: `posX posY width height rotation scale opacity` (32486). Effect params: editing a keyed one sets a key
+  at the playhead (same for transform assumed, not read).
+- Shadow/glow (22123, 22313) are layer effects `{u,id,on,p}` in `data-mfx`; `Edit::Effects` already writes them.
+  shadow soft `{o:35,dir:90,d:24,bl:45}`, hard `{o:80,dir:45,d:14,bl:0}`, colour `#000000`;
+  glow subtle `{r:25,i:55}`, strong `{r:60,i:95}`, colour `#8FB0FF`. None removes the effect and its keys;
+  a preset clears that effect's keys; other values show as Custom. New `u`: any unique string.
+  Fields: offset X/Y = cos/sin(dir)*d*0.5 (±50), blur = bl*0.5; glow radius = r*0.6 (0..60), intensity.
+- Fill (10623-10960): `none`; solid hex; `linear-gradient(135deg, #a, #b)`, or with `rgba() p%` stops (2 to 8).
+  Defaults `#FF4D6D #8B5CF6`, 135, radius 16. Radius `Rpx` or `tl tr br bl`. Border `none` or `Wpx style colour`,
+  width 0..60, turning on sets 2. Saved files may hold `rgb()` colours and border longhands: parse both.
+
+## Plan 7a behaviours still to do
+Box select; Ctrl+Shift+click an audio clip selects it and earlier ones on its track; strong blue selected frame;
+narrow clips hide duration, keep name; volume (dB) line reacts only when very close; background clip spans the
+project; horizontal scrollbar always visible. (Q/W, `[ ]`, roll are done.) Playback clock: audio is master.
+
+## Work left, in slices (proposed order, nothing built)
+1. `Edit::Split`, `Delete{ripple}`, `Duplicate` in a new `mx-model` file with all state writes; engine calls; keys
+   S, Del, Shift+Del, Ctrl+D. Test undo equals original, and open the saved file in the HTML editor.
+2. Layer headers: name, rename, hide, lock (trims must refuse locked), reorder (array AND `state.t.k.root`).
+3. Ruler times, zoom, scroll, frame step, Home/End, J K L, snap toggle, 10-frame slip/slide.
+4. Markers, in/out, multi-select, box select, keyframe diamonds (move, delete), rest of 7a.
+5. Inspector: engine "properties of layer" call + set calls; transform with keys, opacity, blend.
+6. Inspector: shadow, glow, radius, fill, gradient, outline; media volume, speed, fades.
+7. Masks, track matte, motion path, extra fills/strokes, lights (in the HTML inspector; plan line does not name
+   them). Typography waits for Phase 6. Gizmo, colour panel, transitions browser are not part of this request.
+
+Never regenerate, edit or re-save anything under `tests/golden/frames/`.
+
+---
+
 # Latest: CI crash fixed, app run on the owner's PC (29 December 2026)
 
 ## State
