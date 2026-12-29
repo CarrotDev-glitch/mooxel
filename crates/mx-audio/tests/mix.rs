@@ -135,6 +135,49 @@ fn the_clock_follows_the_samples_played() {
     assert_eq!(t.time(), 0.0);
 }
 
+/// Lets `seconds` of sound go to the device.
+fn run(t: &mut Transport, seconds: f64) {
+    let mut out = vec![0.0; (seconds * f64::from(mx_audio::RATE)).round() as usize * 2];
+    t.fill(&Stereo::silent(0), &mut out);
+}
+
+#[test]
+fn shuttling_is_heard_backwards_and_faster() {
+    let ramp: Vec<f32> = (0..100).map(|i| i as f32).collect();
+    let mix = Stereo {
+        left: ramp.clone(),
+        right: ramp,
+    };
+    let rate = f64::from(mx_audio::RATE);
+    let mut t = Transport::new(100.0 / rate, 30.0);
+    t.seek(10.0 / rate);
+    t.j();
+    let mut out = [0.0; 4];
+    t.fill(&mix, &mut out);
+    assert_eq!(out, [9.0, 9.0, 8.0, 8.0]);
+    t.l();
+    t.l();
+    t.fill(&mix, &mut out);
+    assert_eq!(out, [8.5, 8.5, 10.5, 10.5]);
+}
+
+#[test]
+fn normal_playing_loops_and_shuttling_does_not() {
+    let mut t = Transport::new(10.0, 30.0);
+    t.set_loop(Some((2.0, 3.0)));
+    t.seek(2.5);
+    t.play();
+    run(&mut t, 0.75);
+    assert!((t.time() - 2.25).abs() < 1e-9);
+    assert!((t.unlooped() - 3.25).abs() < 1e-9);
+    t.l();
+    run(&mut t, 0.5);
+    assert!((t.time() - 3.25).abs() < 1e-9);
+    t.pause();
+    t.play();
+    assert!((t.time() - 2.0).abs() < 1e-9);
+}
+
 #[test]
 fn j_k_l_shuttle() {
     let mut t = Transport::new(10.0, 25.0);
@@ -144,11 +187,11 @@ fn j_k_l_shuttle() {
         t.l();
         assert_eq!(t.state(), State::Shuttle(want));
     }
-    t.tick(0.1);
+    run(&mut t, 0.1);
     assert!((t.time() - 0.8).abs() < 1e-9);
     t.j();
     assert_eq!(t.state(), State::Shuttle(-1.0));
-    t.tick(0.1);
+    run(&mut t, 0.1);
     assert!((t.time() - 0.7).abs() < 1e-9);
     // With K held, J and L step a frame.
     t.k(true);
@@ -158,7 +201,7 @@ fn j_k_l_shuttle() {
     t.k(false);
     t.seek(0.05);
     t.j();
-    t.tick(0.1);
+    run(&mut t, 0.1);
     assert_eq!((t.state(), t.time()), (State::Paused, 0.0));
 }
 

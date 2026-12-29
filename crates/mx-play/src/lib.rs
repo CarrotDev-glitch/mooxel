@@ -58,25 +58,19 @@ impl Clock {
         }
     }
 
-    /// The moment to show now. `elapsed` is the wall time since the last call, for shuttling.
-    pub fn now(&mut self, elapsed: f64) -> f64 {
+    /// The moment to show now.
+    pub fn now(&mut self) -> f64 {
         match self {
-            Self::Device(player) => {
-                player.tick(elapsed);
-                player.time()
-            }
+            Self::Device(player) => player.time(),
             Self::Silent { transport, at, owed } => {
                 let passed = at.elapsed().as_secs_f64();
                 *at = Instant::now();
-                match transport.state() {
-                    State::Playing => {
-                        *owed += passed * f64::from(RATE);
-                        let samples = owed.floor();
-                        *owed -= samples;
-                        let mut unused = vec![0.0; samples as usize * 2];
-                        transport.fill(&Stereo::silent(0), &mut unused);
-                    }
-                    _ => transport.tick(elapsed),
+                if transport.state() != State::Paused {
+                    *owed += passed * f64::from(RATE);
+                    let samples = owed.floor();
+                    *owed -= samples;
+                    let mut unused = vec![0.0; samples as usize * 2];
+                    transport.fill(&Stereo::silent(0), &mut unused);
                 }
                 transport.time()
             }
@@ -288,7 +282,7 @@ mod tests {
         let mut clock = Clock::silent(Transport::new(0.05, 30.0));
         clock.control(Transport::play);
         std::thread::sleep(std::time::Duration::from_millis(80));
-        assert!((clock.now(0.08) - 0.05).abs() < 1e-9);
+        assert!((clock.now() - 0.05).abs() < 1e-9);
         assert_eq!(clock.state(), State::Paused);
     }
 }

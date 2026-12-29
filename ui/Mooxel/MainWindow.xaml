@@ -22,6 +22,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Button x:Name="OpenButton" Content="Open" Click="OpenClicked" IsTabStop="False" AllowFocusOnInteraction="False" />
             <Button x:Name="SaveButton" Grid.Column="1" Content="Save" Click="SaveClicked" IsEnabled="False"
@@ -31,6 +32,8 @@
             <Slider x:Name="Position" Grid.Column="3" Minimum="0" Maximum="1" StepFrequency="0.001" IsEnabled="False"
                     IsThumbToolTipEnabled="False" IsTabStop="False" VerticalAlignment="Center" ValueChanged="PositionChanged" />
             <ToggleButton x:Name="SnapButton" Grid.Column="5" Content="Snap" IsChecked="True" IsTabStop="False"
+                          AllowFocusOnInteraction="False" />
+            <ToggleButton x:Name="LoopButton" Grid.Column="6" Content="Loop" Click="LoopClicked" IsTabStop="False"
                           AllowFocusOnInteraction="False" />
             <TextBlock x:Name="Clock" Grid.Column="4" Text="0.00 / 0.00 s" VerticalAlignment="Center" />
         </Grid>

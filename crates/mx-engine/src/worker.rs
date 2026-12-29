@@ -220,7 +220,7 @@ fn refusal(error: Error) -> String {
 
 /// `how` as in `mx_engine_trim`. Returns whether anything changed.
 fn trim(open: &mut Open, id: &LayerId, how: u32, time: f64) -> Result<bool, Error> {
-    let playhead = open.clock.now(0.0);
+    let playhead = open.clock.now();
     let trim = match how {
         0 => Trim::Start(playhead),
         1 => Trim::End(playhead),
@@ -308,10 +308,7 @@ fn marks(open: &Open) -> String {
 fn clip(open: &mut Open, id: String, how: u32) -> Result<(), Error> {
     let ids = ids_of(&id);
     let edit = match how {
-        0 => Edit::Split {
-            ids,
-            at: open.clock.now(0.0),
-        },
+        0 => Edit::Split { ids, at: open.clock.now() },
         1 | 2 => Edit::Delete { ids, ripple: how == 2 },
         3 => Edit::Duplicate { ids },
         _ => return Err(Error::Invalid("Unknown clip operation.")),
@@ -361,6 +358,13 @@ fn edited(open: &mut Open, shared: &Mutex<Shared>) {
     shared.status.revision += 1;
 }
 
+/// Loops between the in and out points, or with neither set the whole timeline, while `on`.
+fn loop_marks(open: &mut Open, on: bool) {
+    let (mark_in, mark_out) = open.session.project().in_out();
+    let range = on.then(|| (mark_in.unwrap_or(0.0), mark_out.unwrap_or(open.duration)));
+    open.clock.control(|c| c.set_loop(range));
+}
+
 /// Straight RGBA to premultiplied BGRA.
 fn for_screen(pixels: &mut [u8]) {
     for p in pixels.as_chunks_mut::<4>().0 {
@@ -370,13 +374,19 @@ fn for_screen(pixels: &mut [u8]) {
     }
 }
 
-fn frame(gpu: &Gpu, open: &mut Open, area: (u32, u32), elapsed: f64, shared: &Mutex<Shared>) -> Result<(), String> {
-    let t = open.clock.now(elapsed);
-    let playing = open.clock.state() == State::Playing;
+fn frame(gpu: &Gpu, open: &mut Open, area: (u32, u32), shared: &Mutex<Shared>) -> Result<(), String> {
+    let t = open.clock.now();
+    let rate = match open.clock.state() {
+        State::Paused => 0,
+        State::Playing => 1,
+        State::Shuttle(speed) => speed as i32,
+    };
+    let playing = rate != 0;
     {
         let mut shared = lock(shared);
         shared.status.time = t;
         shared.status.playing = u32::from(playing);
+        shared.status.rate = rate;
     }
     let left = open.media.proxies_pending();
     if left != open.proxying {
@@ -435,7 +445,7 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
     };
     let mut current: Option<Open> = None;
     let mut area = (1280, 720);
-    let mut ticked = Instant::now();
+    let mut looping = false;
     let mut looked = Instant::now();
     loop {
         // Short enough for any frame rate, without keeping a core busy.
@@ -470,7 +480,9 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                         }
                         Err(why) => status.say(format!("Cannot open {}: {why}", path.display())),
                     }
-                    ticked = Instant::now();
+                    if let Some(open) = &mut current {
+                        loop_marks(open, looping);
+                    }
                 }
                 Command::Area(width, height) => {
                     area = (width.clamp(1, 3840), height.clamp(1, 2160));
@@ -485,10 +497,7 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                             command = inbox.try_recv().ok();
                             continue;
                         }
-                        let (paused, at_end) = (
-                            open.clock.state() == State::Paused,
-                            open.clock.now(0.0) >= open.duration - 1.0 / FPS,
-                        );
+                        let (paused, at_end) = (open.clock.state() == State::Paused, open.clock.now() >= open.duration - 1.0 / FPS);
                         open.clock.control(|c| {
                             if !paused {
                                 return c.pause();
@@ -500,10 +509,32 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                         });
                     }
                 }
+                Command::Shuttle(way) => {
+                    if let Some(open) = &mut current {
+                        if way != 0 && open.media.proxies_pending() > 0 {
+                            lock(shared).say(PREPARING);
+                        } else {
+                            open.clock.control(|c| match way {
+                                0 => c.pause(),
+                                w if w < 0 => c.j(),
+                                _ => c.l(),
+                            });
+                        }
+                    }
+                }
+                Command::Loop(on) => {
+                    looping = on;
+                    if let Some(open) = &mut current {
+                        loop_marks(open, looping);
+                    }
+                }
                 Command::Trim(id, how, time) => {
                     if let Some(open) = &mut current {
                         match trim(open, &LayerId(id), how, time) {
-                            Ok(true) => edited(open, shared),
+                            Ok(true) => {
+                                edited(open, shared);
+                                loop_marks(open, looping);
+                            }
                             Ok(false) => {}
                             Err(why) => lock(shared).say(refusal(why)),
                         }
@@ -512,7 +543,10 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                 Command::Clip(id, how) => {
                     if let Some(open) = &mut current {
                         match clip(open, id, how) {
-                            Ok(()) => edited(open, shared),
+                            Ok(()) => {
+                                edited(open, shared);
+                                loop_marks(open, looping);
+                            }
                             Err(why) => lock(shared).say(refusal(why)),
                         }
                     }
@@ -520,7 +554,10 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                 Command::Timeline(ids, how, a, b) => {
                     if let Some(open) = &mut current {
                         match timeline_edit(open, ids, how, a, b) {
-                            Ok(true) => edited(open, shared),
+                            Ok(true) => {
+                                edited(open, shared);
+                                loop_marks(open, looping);
+                            }
                             Ok(false) => {}
                             Err(why) => lock(shared).say(refusal(why)),
                         }
@@ -529,7 +566,10 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                 Command::Layer(id, how, name) => {
                     if let Some(open) = &mut current {
                         match layer(open, id, how, name) {
-                            Ok(()) => edited(open, shared),
+                            Ok(()) => {
+                                edited(open, shared);
+                                loop_marks(open, looping);
+                            }
                             Err(why) => lock(shared).say(refusal(why)),
                         }
                     }
@@ -542,6 +582,7 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                                 let at = open.versions.at;
                                 open.versions.at = if undo { at - 1 } else { at + 1 };
                                 edited(open, shared);
+                                loop_marks(open, looping);
                             }
                             Err(why) => lock(shared).say(refusal(why)),
                         }
@@ -567,7 +608,6 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
             }
             command = inbox.try_recv().ok();
         }
-        let elapsed = std::mem::replace(&mut ticked, Instant::now()).elapsed().as_secs_f64();
         let Some(open) = current.as_mut().filter(|o| !o.stuck) else {
             continue;
         };
@@ -585,7 +625,7 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                 lock(shared).say(format!("Sound: {why}"));
             }
         }
-        if let Err(why) = frame(&gpu, open, area, elapsed, shared) {
+        if let Err(why) = frame(&gpu, open, area, shared) {
             lock(shared).say(why);
             // The same frame would fail again, so wait for the next command. The project stays, to be saved.
             open.stuck = true;

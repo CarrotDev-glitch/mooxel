@@ -44,7 +44,6 @@ struct App {
     clock: Clock,
     pacer: Pacer,
     view: Option<View>,
-    ticked: Instant,
     /// Time spent drawing while playing, and how many frames that was.
     drawing: (Duration, u32),
     reported: Vec<String>,
@@ -70,8 +69,7 @@ struct Timing {
 
 impl App {
     fn frame(&mut self) -> Result<(), String> {
-        let elapsed = std::mem::replace(&mut self.ticked, Instant::now()).elapsed();
-        let t = self.clock.now(elapsed.as_secs_f64());
+        let t = self.clock.now();
         let mut lost = false;
         if let Some(why) = self.clock.error() {
             eprintln!("sound device lost: {why}");
@@ -237,7 +235,6 @@ impl App {
             screen,
             picture: None,
         });
-        self.ticked = Instant::now();
         if self.auto {
             self.clock.control(Transport::play);
         }
@@ -349,7 +346,6 @@ fn main() -> Result<(), String> {
         clock,
         pacer: Pacer::default(),
         view: None,
-        ticked: Instant::now(),
         drawing: (Duration::ZERO, 0),
         reported: Vec::new(),
         failed: None,

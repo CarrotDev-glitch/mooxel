@@ -15,6 +15,8 @@ pub(crate) enum Command {
     Open(PathBuf),
     PlayPause,
     Seek(f64),
+    Shuttle(i32),
+    Loop(bool),
     Area(u32, u32),
     Trim(String, u32, f64),
     Clip(String, u32),
@@ -50,6 +52,8 @@ pub struct Status {
     pub unsaved: u32,
     /// The project came from a project file or has been saved to one, so it can be saved without asking where.
     pub has_file: u32,
+    /// The playing speed: 1 is normal, negative is backwards, 0 is paused.
+    pub rate: i32,
 }
 
 #[derive(Default)]
@@ -167,6 +171,29 @@ pub unsafe extern "C" fn mx_engine_seek(engine: *const Engine, time: f64) {
         if time.is_finite() {
             engine.send(Command::Seek(time));
         }
+    }
+}
+
+/// J, K and L: a negative `way` plays backwards, a positive one forwards, each faster when repeated, up to eight
+/// times. Zero stops.
+///
+/// # Safety
+/// `engine` must come from `mx_engine_new`.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_shuttle(engine: *const Engine, way: i32) {
+    if let Some(engine) = engine.as_ref() {
+        engine.send(Command::Shuttle(way));
+    }
+}
+
+/// With a nonzero `on`, normal playing goes round between the in and out points.
+///
+/// # Safety
+/// `engine` must come from `mx_engine_new`.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_loop(engine: *const Engine, on: u32) {
+    if let Some(engine) = engine.as_ref() {
+        engine.send(Command::Loop(on != 0));
     }
 }
 

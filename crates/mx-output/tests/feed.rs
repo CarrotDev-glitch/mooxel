@@ -109,3 +109,16 @@ fn playback_stops_at_the_end() {
     assert_eq!(&out[2 * 48..], &[0.0; 960 - 96]);
     assert_eq!(feed.heard(0.0), 1.0);
 }
+
+#[test]
+fn the_time_heard_goes_round_with_the_loop() {
+    let mut t = Transport::new(10.0, 30.0);
+    t.set_loop(Some((1.0, 2.0)));
+    t.seek(1.9);
+    t.play();
+    let mut feed = Feed::new(t, Arc::new(Stereo::silent(0)), 48_000, 2);
+    let mut out = vec![0.0; 9_600 * 2];
+    feed.fill(&mut out, 0.0);
+    assert!((feed.heard(0.05) - 1.95).abs() < 1e-3);
+    assert!((feed.heard(0.15) - 1.05).abs() < 1e-3);
+}

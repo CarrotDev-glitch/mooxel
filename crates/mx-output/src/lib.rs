@@ -36,7 +36,7 @@ pub struct Feed {
 impl Feed {
     /// `mix` starts at time zero. `rate` and `channels` are the device's.
     pub fn new(transport: Transport, mix: Arc<Stereo>, rate: u32, channels: u16) -> Self {
-        let start = transport.time();
+        let start = transport.unlooped();
         Self {
             transport,
             mix,
@@ -57,13 +57,14 @@ impl Feed {
         &self.transport
     }
 
-    /// Seeks, plays, pauses or shuttles.
+    /// Seeks, plays, pauses, shuttles or sets the loop.
     pub fn control<R>(&mut self, f: impl FnOnce(&mut Transport) -> R) -> R {
-        let before = (self.transport.time(), self.transport.state());
+        let now = |t: &Transport| (t.time(), t.state(), t.looped());
+        let before = now(&self.transport);
         let out = f(&mut self.transport);
-        if (self.transport.time(), self.transport.state()) != before {
+        if now(&self.transport) != before {
             self.between = None;
-            self.floor = self.transport.time();
+            self.floor = self.transport.unlooped();
             self.buffer_start = self.floor;
         }
         out
@@ -85,11 +86,11 @@ impl Feed {
     /// them is heard.
     pub fn fill(&mut self, out: &mut [f32], latency: f64) {
         out.fill(0.0);
-        if self.transport.state() != State::Playing {
+        if self.transport.state() == State::Paused {
             self.between = None;
             return;
         }
-        self.buffer_start = self.transport.time();
+        self.buffer_start = self.transport.unlooped();
         self.latency = latency.clamp(0.0, 2.0);
         let step = f64::from(RATE) / f64::from(self.rate);
         let (mut a, mut b, mut at) = match self.between {
@@ -113,17 +114,20 @@ impl Feed {
         self.between = Some((a, b, at));
     }
 
-    /// The moment being heard, `since` seconds after the last [`Feed::fill`]. When not playing, the position.
+    /// The moment being heard, `since` seconds after the last [`Feed::fill`]. When paused, the position.
     pub fn heard(&self, since: f64) -> f64 {
         let position = self.transport.time();
-        if self.transport.state() != State::Playing {
-            return position;
+        let speed = match self.transport.state() {
+            State::Paused => return position,
+            State::Playing => 1.0,
+            State::Shuttle(speed) => speed,
+        };
+        let end = self.transport.unlooped();
+        let heard = (self.buffer_start + speed * (since.max(0.0) - self.latency)).clamp(self.floor.min(end), self.floor.max(end));
+        match self.transport.looped() {
+            // Past the end of the loop, as counted without jumps: that is in a later time round.
+            Some((a, b)) if end > position && heard >= b => a + (heard - b) % (b - a),
+            _ => heard,
         }
-        (self.buffer_start + since.max(0.0) - self.latency).clamp(self.floor.min(position), position)
-    }
-
-    /// Advances a silent shuttle, see [`Transport::tick`].
-    pub fn tick(&mut self, elapsed: f64) {
-        self.transport.tick(elapsed);
     }
 }

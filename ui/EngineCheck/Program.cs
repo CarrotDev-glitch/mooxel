@@ -33,6 +33,19 @@ engine.PlayPause();
 Until("paused", s => s.Playing == 0);
 engine.Seek(10);
 Until("seek", s => Math.Abs(s.Time - 10) < 0.04);
+engine.Shuttle(-1);
+Until("backwards", s => s.Rate == -1 && s.Time < 9.7);
+engine.Shuttle(1);
+engine.Shuttle(1);
+Until("forward 2x", s => s.Rate == 2);
+engine.Shuttle(0);
+Until("stopped", s => s.Rate == 0);
+engine.SetLoop(true);
+engine.Seek(29.8);
+engine.PlayPause();
+Until("loop", s => s.Rate == 1 && s.Time < 1);
+engine.PlayPause();
+engine.SetLoop(false);
 
 // A project with one clip, to trim and undo.
 File.WriteAllText(path, """

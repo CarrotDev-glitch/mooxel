@@ -125,7 +125,7 @@ impl Player {
         lock(&self.shared).feed.transport().clone()
     }
 
-    /// Seeks, plays, pauses or shuttles.
+    /// Seeks, plays, pauses, shuttles or sets the loop.
     pub fn control<R>(&self, f: impl FnOnce(&mut Transport) -> R) -> R {
         lock(&self.shared).feed.control(f)
     }
@@ -142,11 +142,6 @@ impl Player {
     pub fn time(&self) -> f64 {
         let shared = lock(&self.shared);
         shared.feed.heard(shared.asked.elapsed().as_secs_f64())
-    }
-
-    /// Advances a silent shuttle by `elapsed` seconds.
-    pub fn tick(&self, elapsed: f64) {
-        lock(&self.shared).feed.tick(elapsed);
     }
 
     /// Why the device stopped, if it did. Open a new player then.

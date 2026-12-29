@@ -32,10 +32,6 @@ impl Player {
         match self.0 {}
     }
 
-    pub fn tick(&self, _: f64) {
-        match self.0 {}
-    }
-
     pub fn error(&self) -> Option<String> {
         match self.0 {}
     }

@@ -1,3 +1,22 @@
+# Latest: J K L with sound, K stepping, looping (29 December 2026)
+
+## State
+- `phase4-split`: one commit on top of slices 3 and 4, handed over as a patch.
+- Linux: `cargo test --all` 156 passed, clippy `-D warnings` and fmt clean, release `mx-engine` and `EngineCheck` pass.
+- NOT compiled or run: the WinUI changes. Sound has not been heard on a device.
+
+## Done
+- `Transport::fill` plays every speed, forwards and backwards; `tick` is gone. The engine shuttles
+  (`mx_engine_shuttle`), no longer the UI by seeking. `Status` has `rate`.
+- Holding K, J and L step a frame (silent).
+- Loop button (`mx_engine_loop`): normal playing goes round between in and out, or the whole timeline.
+
+## Gaps
+- Pitch follows speed. Backwards video may update unevenly, as decoders only read forwards.
+- There is no export in the native app yet. When there is, it should offer the in/out range.
+
+---
+
 # Latest: slices 3 and 4 built (rest of the timeline) (29 December 2026)
 
 ## State

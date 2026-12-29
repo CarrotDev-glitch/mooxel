@@ -1,8 +1,8 @@
 //! The playback clock and J/K/L shuttle.
 //!
 //! While audio plays, time is the count of samples handed to the device, so picture follows sound. A device
-//! callback calls [`Transport::fill`]; the UI reads [`Transport::time`]. Other shuttle speeds are silent and
-//! advance on [`Transport::tick`], as in the editor.
+//! callback calls [`Transport::fill`]; the UI reads [`Transport::time`]. Shuttling is heard too: faster and
+//! backwards play the same samples at that rate, so the pitch changes with the speed.
 
 use crate::{Stereo, RATE};
 
@@ -13,7 +13,7 @@ pub enum State {
     Paused,
     /// Forwards at normal speed, with sound.
     Playing,
-    /// Silent, at this many seconds a second. Negative is backwards.
+    /// At this many seconds a second. Negative is backwards.
     Shuttle(f64),
 }
 
@@ -26,6 +26,10 @@ pub struct Transport {
     direction: i8,
     speed: usize,
     k_held: bool,
+    /// The samples played over and over at normal speed, if looping.
+    looped: Option<(f64, f64)>,
+    /// How far looping has jumped back, in samples, in all.
+    jumped: f64,
 }
 
 impl Transport {
@@ -37,6 +41,8 @@ impl Transport {
             direction: 0,
             speed: 0,
             k_held: false,
+            looped: None,
+            jumped: 0.0,
         }
     }
 
@@ -52,6 +58,23 @@ impl Transport {
         }
     }
 
+    /// The position as if looping had never jumped back, to measure how far playing has gone.
+    pub fn unlooped(&self) -> f64 {
+        (self.position + self.jumped) / f64::from(RATE)
+    }
+
+    /// The part looped, in seconds.
+    pub fn looped(&self) -> Option<(f64, f64)> {
+        let rate = f64::from(RATE);
+        self.looped.map(|(a, b)| (a / rate, b.min(self.length) / rate))
+    }
+
+    /// Loops this part while playing at normal speed, or nothing with `None`.
+    pub fn set_loop(&mut self, seconds: Option<(f64, f64)>) {
+        let at = |t: f64| (t.max(0.0) * f64::from(RATE)).round();
+        self.looped = seconds.map(|(a, b)| (at(a), at(b))).filter(|(a, b)| a < b);
+    }
+
     /// The project's length changed.
     pub fn set_duration(&mut self, seconds: f64) {
         self.length = (seconds.max(0.0) * f64::from(RATE)).round();
@@ -63,10 +86,17 @@ impl Transport {
     }
 
     pub fn play(&mut self) {
-        if self.position >= self.length {
-            self.position = 0.0;
-        }
         (self.direction, self.speed) = (1, 0);
+        self.rewind();
+    }
+
+    /// Before playing forwards: from the end, start again.
+    fn rewind(&mut self) {
+        match self.looped {
+            Some((a, b)) if a < self.length && self.position >= b.min(self.length) => self.position = a,
+            _ if self.position >= self.length => self.position = 0.0,
+            _ => {}
+        }
     }
 
     pub fn pause(&mut self) {
@@ -95,38 +125,60 @@ impl Transport {
         } else if self.direction == d {
             self.speed = (self.speed + 1).min(SPEEDS.len() - 1);
         } else {
+            let stopped = self.direction == 0;
             (self.direction, self.speed) = (d, 0);
+            if stopped && d > 0 {
+                self.rewind();
+            }
         }
     }
 
-    /// Advances a silent shuttle by `elapsed` seconds of wall time.
-    pub fn tick(&mut self, elapsed: f64) {
-        let State::Shuttle(rate) = self.state() else { return };
-        self.position += rate * elapsed.clamp(0.0, 0.1) * f64::from(RATE);
-        if self.position <= 0.0 || self.position >= self.length {
-            self.position = self.position.clamp(0.0, self.length);
-            self.pause();
-        }
-    }
-
-    /// Writes the next interleaved stereo samples of `mix`, which starts at time zero. Silence unless playing.
+    /// Writes the next interleaved stereo samples of `mix`, which starts at time zero, and moves on by them.
+    /// Silence when paused.
     pub fn fill(&mut self, mix: &Stereo, out: &mut [f32]) {
         out.fill(0.0);
-        if self.state() != State::Playing {
-            return;
-        }
         let (pairs, _) = out.as_chunks_mut::<2>();
         for pair in pairs {
-            if self.position >= self.length {
-                self.pause();
-                break;
+            let speed = SPEEDS[self.speed];
+            match self.direction {
+                0 => break,
+                1 => {
+                    if let (0, Some((a, b))) = (self.speed, self.looped) {
+                        let b = b.min(self.length);
+                        if a < b && self.position >= b {
+                            self.jumped += self.position - a;
+                            self.position = a;
+                        }
+                    }
+                    if self.position >= self.length {
+                        self.pause();
+                        break;
+                    }
+                    *pair = average(mix, self.position, speed);
+                    self.position = (self.position + speed).min(self.length);
+                }
+                _ => {
+                    if self.position <= 0.0 {
+                        self.pause();
+                        break;
+                    }
+                    let from = (self.position - speed).max(0.0);
+                    *pair = average(mix, from, self.position - from);
+                    self.position = from;
+                }
             }
-            let i = self.position as usize;
-            if i < mix.len() {
-                pair[0] = mix.left[i];
-                pair[1] = mix.right[i];
-            }
-            self.position += 1.0;
         }
     }
+}
+
+/// The mean of the `count` samples from `from`: skipping them instead would add noise that is not in the sound.
+fn average(mix: &Stereo, from: f64, count: f64) -> [f32; 2] {
+    let first = from as usize;
+    let count = (count as usize).max(1);
+    let mut sum = [0.0; 2];
+    for i in first..(first + count).min(mix.len()) {
+        sum[0] += mix.left[i];
+        sum[1] += mix.right[i];
+    }
+    sum.map(|v| v / count as f32)
 }

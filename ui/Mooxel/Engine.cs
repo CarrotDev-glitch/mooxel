@@ -19,6 +19,7 @@ public struct Status
     public ulong Saves;
     public uint Unsaved;
     public uint HasFile;
+    public int Rate;
 }
 
 /// <summary>What to do with a clip; the numbers of `mx_engine_clip`.</summary>
@@ -77,6 +78,9 @@ public sealed class Engine : IDisposable
     public void Open(string path) => mx_engine_open(Handle, path);
     public void PlayPause() => mx_engine_play_pause(Handle);
     public void Seek(double time) => mx_engine_seek(Handle, time);
+    /// <summary>J (-1), K (0) and L (1).</summary>
+    public void Shuttle(int way) => mx_engine_shuttle(Handle, way);
+    public void SetLoop(bool on) => mx_engine_loop(Handle, on ? 1u : 0u);
     public void SetArea(uint width, uint height) => mx_engine_area(Handle, width, height);
 
     public Status Status()
@@ -146,6 +150,8 @@ public sealed class Engine : IDisposable
     [DllImport(Library)] private static extern void mx_engine_open(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
     [DllImport(Library)] private static extern void mx_engine_play_pause(IntPtr engine);
     [DllImport(Library)] private static extern void mx_engine_seek(IntPtr engine, double time);
+    [DllImport(Library)] private static extern void mx_engine_shuttle(IntPtr engine, int way);
+    [DllImport(Library)] private static extern void mx_engine_loop(IntPtr engine, uint on);
     [DllImport(Library)] private static extern void mx_engine_area(IntPtr engine, uint width, uint height);
     [DllImport(Library)] private static extern void mx_engine_status(IntPtr engine, out Status status);
     [DllImport(Library)] private static extern int mx_engine_frame(IntPtr engine, byte[] pixels, nuint length);

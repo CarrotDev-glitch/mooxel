@@ -1,5 +1,4 @@
 // The timeline: zoom, scroll, ruler, markers, keys, and everything the pointer does on it.
-using System.Diagnostics;
 using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -36,9 +35,7 @@ public sealed partial class MainWindow
     private bool scrolling;
     private double? markIn, markOut;
     private double[] markers = Array.Empty<double>();
-    private int shuttle;
-    private double shuttleTime;
-    private readonly Stopwatch shuttleClock = new();
+    private int shownRate;
 
     private double Scale => Timeline.ActualWidth / duration * zoom;
     private double X(double time) => (time - scroll) * Scale;
@@ -135,44 +132,38 @@ public sealed partial class MainWindow
 
     private void Step(int frames) => SeekTo(Math.Round(engine.Status().Time / Frame + frames) * Frame);
 
+    /// <summary>Stops J or L, but leaves normal playing alone.</summary>
     private void StopShuttle()
     {
-        shuttle = 0;
-        shuttleClock.Reset();
+        if (engine.Status().Rate is not (0 or 1))
+        {
+            engine.Shuttle(0);
+        }
     }
 
-    /// <summary>J and L: each press goes faster, up to eight times. Once forward is plain playing.</summary>
+    /// <summary>J and L: each press goes faster, up to eight times. With K held, one frame.</summary>
     private void StartShuttle(int way)
     {
-        var playing = engine.Status().Playing == 1;
-        if (shuttle == 0 && way > 0 && !playing)
+        if (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.K).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
         {
-            engine.PlayPause();
-            return;
+            Step(way);
         }
-        var speed = Math.Sign(shuttle) == way ? Math.Min(Math.Abs(shuttle) * 2, 8) : way > 0 ? 2 : 1;
-        if (playing)
+        else
         {
-            engine.PlayPause();
+            engine.Shuttle(way);
         }
-        shuttle = way * speed;
-        shuttleTime = engine.Status().Time;
-        shuttleClock.Restart();
-        Note.Text = $"{(way < 0 ? "Back" : "Forward")} {speed}x";
     }
 
-    private void Shuttle(double now)
+    private void ShowRate(int rate)
     {
-        if (shuttle == 0)
+        if (rate == shownRate)
         {
             return;
         }
-        shuttleTime = Math.Clamp(shuttleTime + shuttle * Math.Min(shuttleClock.Elapsed.TotalSeconds, 0.1), 0, duration);
-        shuttleClock.Restart();
-        engine.Seek(shuttleTime);
-        if (shuttleTime <= 0 || shuttleTime >= duration)
+        shownRate = rate;
+        if (rate is not (0 or 1))
         {
-            StopShuttle();
+            Note.Text = $"{(rate < 0 ? "Back" : "Forward")} {Math.Abs(rate)}x";
         }
     }
 
@@ -200,14 +191,7 @@ public sealed partial class MainWindow
         Shortcut(VirtualKey.PageUp, () => JumpPoint(-1));
         Shortcut(VirtualKey.PageDown, () => JumpPoint(1));
         Shortcut(VirtualKey.J, () => StartShuttle(-1));
-        Shortcut(VirtualKey.K, () =>
-        {
-            StopShuttle();
-            if (engine.Status().Playing == 1)
-            {
-                engine.PlayPause();
-            }
-        });
+        Shortcut(VirtualKey.K, () => engine.Shuttle(0));
         Shortcut(VirtualKey.L, () => StartShuttle(1));
         Shortcut(VirtualKey.M, () => engine.EditTimeline("", TimelineOp.Marker, engine.Status().Time));
         Shortcut(VirtualKey.I, () => engine.EditTimeline("", TimelineOp.In, engine.Status().Time));

@@ -69,7 +69,6 @@ public sealed partial class MainWindow : Window
         var space = new KeyboardAccelerator { Key = VirtualKey.Space };
         space.Invoked += (_, args) =>
         {
-            StopShuttle();
             args.Handled = true;
             engine.PlayPause();
         };
@@ -165,8 +164,8 @@ public sealed partial class MainWindow : Window
         }
         if (duration > 0)
         {
-            Shuttle(status.Time);
-            Follow(status.Time, status.Playing == 1 || shuttle != 0);
+            ShowRate(status.Rate);
+            Follow(status.Time, status.Playing == 1);
             Canvas.SetLeft(playhead, X(status.Time));
         }
 
@@ -437,6 +436,8 @@ public sealed partial class MainWindow : Window
             asking = false;
         }
     }
+
+    private void LoopClicked(object sender, RoutedEventArgs e) => engine.SetLoop(LoopButton.IsChecked == true);
 
     private void PlayClicked(object sender, RoutedEventArgs e) => engine.PlayPause();
 
