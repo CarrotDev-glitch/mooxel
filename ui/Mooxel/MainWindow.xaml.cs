@@ -23,6 +23,12 @@ public sealed partial class MainWindow : Window
     private ulong revision;
     private double duration;
     private Clip[] clips = [];
+    // What to do once the save now under way has worked, and the count of saves when it was asked for.
+    private (ulong Saves, Action Then)? afterSave;
+    // A question is on screen; only one can be.
+    private bool asking;
+    private bool closing;
+    private bool picking;
     private string? selected;
     // The edge being dragged, if one is: which clip, which side, where it is now and the clip as drawn.
     private (Clip Clip, bool Left, double Time, Border Bar)? dragged;
@@ -69,6 +75,20 @@ public sealed partial class MainWindow : Window
         Shortcut(VirtualKey.Y, engine.Redo, VirtualKeyModifiers.Control);
         Shortcut(VirtualKey.Z, engine.Redo, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift);
         Shortcut(VirtualKey.Escape, () => Select(null));
+        Shortcut(VirtualKey.S, () => Save(), VirtualKeyModifiers.Control);
+        Shortcut(VirtualKey.S, () => Save(anew: true), VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift);
+        AppWindow.Closing += (_, args) =>
+        {
+            if (!closing && engine.Status().Unsaved == 1)
+            {
+                args.Cancel = true;
+                Keep(() =>
+                {
+                    closing = true;
+                    Close();
+                });
+            }
+        };
         Root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
 
         CompositionTarget.Rendering += Refresh;
@@ -111,7 +131,24 @@ public sealed partial class MainWindow : Window
             Canvas.SetLeft(playhead, status.Time / duration * Timeline.ActualWidth);
         }
 
+        if (afterSave is var (saves, then) && status.Saves != saves)
+        {
+            afterSave = null;
+            // A save that failed leaves the edits unsaved, and says why in the note.
+            if (status.Unsaved == 0)
+            {
+                then();
+                return;
+            }
+        }
+        var title = status.Unsaved == 1 ? "Mooxel (unsaved changes)" : "Mooxel";
+        if (Title != title)
+        {
+            Title = title;
+        }
+
         var ready = status.Duration > 0 && status.Busy == 0;
+        SaveButton.IsEnabled = ready && (status.Unsaved == 1 || status.HasFile == 0);
         PlayButton.IsEnabled = ready;
         Position.IsEnabled = ready;
         OpenButton.IsEnabled = status.Busy == 0;
@@ -322,7 +359,94 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void OpenClicked(object sender, RoutedEventArgs e)
+    private void SaveClicked(object sender, RoutedEventArgs e) => Save();
+
+    /// <summary>Saves to the project's file, or asks for one; `then` runs only if the save works.</summary>
+    private async void Save(Action? then = null, bool anew = false)
+    {
+        var status = engine.Status();
+        if (status.Duration <= 0 || status.Busy == 1 || picking)
+        {
+            return;
+        }
+        string? path = null;
+        if (anew || status.HasFile == 0)
+        {
+            picking = true;
+            try
+            {
+                var picker = new FileSavePicker(AppWindow.Id) { SuggestedFileName = "Project" };
+                picker.FileTypeChoices.Add("Mooxel project", new List<string> { ".json" });
+                path = (await picker.PickSaveFileAsync())?.Path;
+            }
+            catch (Exception error)
+            {
+                Note.Text = error.Message;
+            }
+            finally
+            {
+                picking = false;
+            }
+            if (path is null)
+            {
+                return;
+            }
+        }
+        if (then is not null)
+        {
+            afterSave = (engine.Status().Saves, then);
+        }
+        engine.Save(path);
+    }
+
+    /// <summary>Runs `then`, which would lose the edits, after asking what to do with them if there are any.</summary>
+    private async void Keep(Action then)
+    {
+        if (engine.Status().Unsaved == 0)
+        {
+            then();
+            return;
+        }
+        if (asking)
+        {
+            return;
+        }
+        asking = true;
+        try
+        {
+            var question = new ContentDialog
+            {
+                XamlRoot = Root.XamlRoot,
+                Title = "Save your changes?",
+                Content = "They are lost if you do not.",
+                PrimaryButtonText = "Save",
+                SecondaryButtonText = "Don't save",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            var answer = await question.ShowAsync();
+            if (answer == ContentDialogResult.Primary)
+            {
+                Save(then);
+            }
+            else if (answer == ContentDialogResult.Secondary)
+            {
+                then();
+            }
+        }
+        catch (Exception error)
+        {
+            Note.Text = error.Message;
+        }
+        finally
+        {
+            asking = false;
+        }
+    }
+
+    private void OpenClicked(object sender, RoutedEventArgs e) => Keep(PickAndOpen);
+
+    private async void PickAndOpen()
     {
         try
         {

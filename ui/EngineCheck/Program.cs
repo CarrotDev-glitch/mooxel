@@ -49,6 +49,16 @@ if (engine.Clips() != "é1\t0.000\t4.000\t0.000\t10.000\t1\té1\n") throw new Ex
 engine.Undo();
 Until("undo", s => s.Revision == revision + 3);
 engine.Redo();
-Until("redo", s => s.Revision == revision + 4);
+Until("redo", s => s.Revision == revision + 4 && s is { Unsaved: 1, HasFile: 1 });
+engine.Save();
+Until("save", s => s is { Saves: 1, Unsaved: 0 });
+if (!File.ReadAllText(path).Contains("400px")) throw new Exception("the trim was not saved");
+var copy = Path.ChangeExtension(path, ".copy.json");
+engine.Save(copy);
+Until("save as", s => s is { Saves: 2, Unsaved: 0 });
+if (!File.Exists(copy)) throw new Exception("nothing saved under the new name");
+File.Delete(copy);
+File.Delete(path + ".bak");
+File.Delete(path);
 File.Delete(path);
 Console.WriteLine("engine calls work from C#");

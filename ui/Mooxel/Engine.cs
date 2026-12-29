@@ -16,6 +16,9 @@ public struct Status
     public uint Playing;
     public uint Busy;
     public ulong Revision;
+    public ulong Saves;
+    public uint Unsaved;
+    public uint HasFile;
 }
 
 /// <summary>How to trim; the numbers of `mx_engine_trim`.</summary>
@@ -61,6 +64,9 @@ public sealed class Engine : IDisposable
     public void Undo() => mx_engine_undo(Handle);
     public void Redo() => mx_engine_redo(Handle);
 
+    /// <summary>Saves the project; with no path, to the file it came from. `Status().Saves` goes up when done.</summary>
+    public void Save(string? path = null) => mx_engine_save(Handle, path);
+
     /// <summary>One line per clip, top layer first, with tabs between: id, start, end, how far each edge can be
     /// dragged, 1 if it can be trimmed (else 0), and name.</summary>
     public string Clips()
@@ -93,5 +99,6 @@ public sealed class Engine : IDisposable
     [DllImport(Library)] private static extern void mx_engine_trim(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, uint how, double time);
     [DllImport(Library)] private static extern void mx_engine_undo(IntPtr engine);
     [DllImport(Library)] private static extern void mx_engine_redo(IntPtr engine);
+    [DllImport(Library)] private static extern void mx_engine_save(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string? path);
     [DllImport(Library)] private static extern nuint mx_engine_message(IntPtr engine, byte[] text, nuint length);
 }

@@ -19,6 +19,8 @@ pub(crate) enum Command {
     Trim(String, u32, f64),
     Undo,
     Redo,
+    /// To this file, or with `None` to the one the project came from.
+    Save(Option<PathBuf>),
     Quit,
 }
 
@@ -39,6 +41,12 @@ pub struct Status {
     pub busy: u32,
     /// Goes up whenever the clips change: a project opened, or an edit.
     pub revision: u64,
+    /// Goes up with every save asked for, once it has succeeded or failed.
+    pub saves: u64,
+    /// There are edits that are not saved.
+    pub unsaved: u32,
+    /// The project came from a project file or has been saved to one, so it can be saved without asking where.
+    pub has_file: u32,
 }
 
 #[derive(Default)]
@@ -191,6 +199,29 @@ pub unsafe extern "C" fn mx_engine_redo(engine: *const Engine) {
     }
 }
 
+/// Saves the project as a project file. With a null `path`, to the file it came from. `saves` goes up when this is
+/// done, `unsaved` is 0 if it worked, and the message says what happened.
+///
+/// # Safety
+/// `engine` must come from `mx_engine_new`; `path` must be a NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_save(engine: *const Engine, path: *const c_char) {
+    let Some(engine) = engine.as_ref() else {
+        return;
+    };
+    if path.is_null() {
+        return engine.send(Command::Save(None));
+    }
+    match CStr::from_ptr(path).to_str() {
+        Ok(path) => engine.send(Command::Save(Some(path.into()))),
+        Err(_) => {
+            let mut shared = lock(&engine.shared);
+            shared.status.saves += 1;
+            shared.say("The file name is not valid text.");
+        }
+    }
+}
+
 /// The room the preview has, in screen pixels. Frames are drawn to fit it.
 ///
 /// # Safety
@@ -339,7 +370,7 @@ mod tests {
             mx_engine_play_pause(engine);
         }
         let opened = wait(engine, "opened", |s| s.busy == 0 && s.frame > 0);
-        assert_eq!(opened.playing, 0);
+        assert_eq!((opened.playing, opened.has_file), (0, 0));
         assert!(message(engine).starts_with("Preparing"), "{}", message(engine));
         assert_eq!(clips(engine), "v0\t0.000\t4.000\t0.000\t4.000\t1\tv0\n");
         wait(engine, "proxy", |_| message(engine) == "Preview ready.");
@@ -367,6 +398,79 @@ mod tests {
         unsafe { mx_engine_redo(engine) };
         unsafe { mx_engine_redo(engine) };
         wait(engine, "nothing", |_| message(engine) == "Nothing to redo.");
+        // A video becomes a project file that holds it, and opens with the trim.
+        let project = folder.join("made.json");
+        let name = CString::new(project.to_str().unwrap()).unwrap();
+        unsafe { mx_engine_save(engine, name.as_ptr()) };
+        let saved = wait(engine, "save", |s| s.saves == 1 && s.unsaved == 0 && s.has_file == 1);
+        unsafe { mx_engine_open(engine, name.as_ptr()) };
+        wait(engine, "reopened", |s| s.busy == 0 && s.revision == saved.revision + 1);
+        assert_eq!(clips(engine), "v0\t1.000\t3.000\t0.000\t4.000\t1\tv0\n");
+        unsafe { mx_engine_free(engine) };
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn edits_are_saved_and_the_file_as_opened_is_kept() {
+        let _turn = lock_turn();
+        if let Err(e) = mx_media::Tools::find() {
+            assert!(std::env::var_os("MOOXEL_REQUIRE_FFMPEG").is_none(), "{e}");
+            return eprintln!("SKIPPED: {e}");
+        }
+        let folder = std::env::temp_dir().join(format!("mx-engine-save-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (path, other) = (folder.join("one clip.json"), folder.join("other.json"));
+        let original = r##"{"schema":"mooxel.project","version":1,"assets":[],"doc":{"v":1,"duration":10,
+            "ratio":"16:9","bg":{"mode":"solid","color":"#000000"},"layers":[{"id":"a","type":"image","css":""}],
+            "state":{"c":[{"id":"row-bg","left":"0px","width":"1000px"},{"id":"row-a","left":"0px","width":"1000px"}]},
+            "p1":{}}}"##;
+        std::fs::write(&path, original).unwrap();
+        let name = |p: &std::path::Path| CString::new(p.to_str().unwrap()).unwrap();
+        let engine = mx_engine_new();
+        let a = CString::new("a").unwrap();
+        unsafe { mx_engine_open(engine, name(&path).as_ptr()) };
+        let opened = wait(engine, "opened", |s| s.busy == 0 && s.revision == 1);
+        assert_eq!((opened.unsaved, opened.has_file), (0, 1));
+        unsafe { mx_engine_trim(engine, a.as_ptr(), 5, 4.0) };
+        wait(engine, "trim", |s| s.revision == 2 && s.unsaved == 1);
+        // Undone back to what is in the file, there is nothing to save.
+        unsafe { mx_engine_undo(engine) };
+        wait(engine, "undo", |s| s.revision == 3 && s.unsaved == 0);
+        unsafe { mx_engine_redo(engine) };
+        wait(engine, "redo", |s| s.revision == 4 && s.unsaved == 1);
+
+        unsafe { mx_engine_save(engine, std::ptr::null()) };
+        wait(engine, "save", |s| s.saves == 1 && s.unsaved == 0);
+        assert_eq!(std::fs::read_to_string(folder.join("one clip.json.bak")).unwrap(), original);
+        assert!(std::fs::read_to_string(&path).unwrap().contains("400px"));
+
+        // A second save keeps the copy of the file as it was opened.
+        unsafe { mx_engine_trim(engine, a.as_ptr(), 5, 3.0) };
+        unsafe { mx_engine_save(engine, std::ptr::null()) };
+        wait(engine, "second save", |s| s.saves == 2 && s.unsaved == 0);
+        assert_eq!(std::fs::read_to_string(folder.join("one clip.json.bak")).unwrap(), original);
+
+        // A save that fails says so and leaves the edits unsaved.
+        unsafe { mx_engine_trim(engine, a.as_ptr(), 5, 2.0) };
+        let nowhere = folder.join("no such folder").join("x.json");
+        unsafe { mx_engine_save(engine, name(&nowhere).as_ptr()) };
+        wait(engine, "failed save", |s| s.saves == 3);
+        assert_eq!(wait(engine, "still unsaved", |_| true).unsaved, 1);
+        assert!(message(engine).starts_with("Cannot save"), "{}", message(engine));
+        // Nothing but a project file is written over.
+        unsafe { mx_engine_save(engine, name(&folder.join("video.mp4")).as_ptr()) };
+        wait(engine, "not a project", |s| s.saves == 4);
+        assert!(!folder.join("video.mp4").exists());
+
+        // Save as, then open what was saved.
+        unsafe { mx_engine_save(engine, name(&other).as_ptr()) };
+        wait(engine, "save as", |s| s.saves == 5 && s.unsaved == 0);
+        let before = clips(engine);
+        unsafe { mx_engine_open(engine, name(&other).as_ptr()) };
+        wait(engine, "reopened", |s| s.busy == 0 && s.revision == 7);
+        assert_eq!(clips(engine), before);
+        assert_eq!(before, "a\t0.000\t2.000\t0.000\t10.000\t1\ta\n");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 3, "no temporary file is left");
         unsafe { mx_engine_free(engine) };
         std::fs::remove_dir_all(folder).unwrap();
     }

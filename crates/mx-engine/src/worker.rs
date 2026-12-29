@@ -10,7 +10,8 @@ use mx_play::{fit, load, Clock, Pacer};
 use mx_render::media::MediaSource;
 use mx_render::scene::{artboard, Options};
 use mx_render::Gpu;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -21,8 +22,46 @@ const PROXY_HEIGHT: u32 = 1080;
 /// Playing the large original while its copy is made stutters and takes the processor from the copying.
 const PREPARING: &str = "Preparing the preview. You can play when it is ready.";
 
+/// Which state of the project this is, to know whether it is the saved one.
+struct Versions {
+    /// One number for each state reachable by undo and redo, oldest first.
+    states: Vec<u64>,
+    at: usize,
+    newest: u64,
+    saved: u64,
+}
+
+impl Versions {
+    fn new() -> Self {
+        Self {
+            states: vec![0],
+            at: 0,
+            newest: 0,
+            saved: 0,
+        }
+    }
+
+    fn edit(&mut self) {
+        self.newest += 1;
+        self.states.truncate(self.at + 1);
+        self.states.push(self.newest);
+        self.at += 1;
+    }
+
+    fn unsaved(&self) -> bool {
+        self.states[self.at] != self.saved
+    }
+}
+
 struct Open {
     session: Session,
+    versions: Versions,
+    /// The project file, if there is one.
+    file: Option<PathBuf>,
+    /// `file` is as it was opened: keep a copy before writing over it.
+    keep: bool,
+    /// The last frame could not be drawn. Nothing more is drawn until the next command.
+    stuck: bool,
     media: Media,
     mix: Arc<Stereo>,
     duration: f64,
@@ -32,8 +71,59 @@ struct Open {
     reported: Vec<String>,
 }
 
+fn is_project(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"))
+}
+
+/// `path` with `.ext` added to its name.
+fn with_added(path: &Path, ext: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".");
+    name.push(ext);
+    name.into()
+}
+
+/// Writes beside `path` and then renames, so that a failure leaves the old file whole.
+fn write(path: &Path, text: &str) -> std::io::Result<()> {
+    let temporary = with_added(path, "saving");
+    let done = std::fs::File::create(&temporary)
+        .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()))
+        .and_then(|()| std::fs::rename(&temporary, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    done
+}
+
+/// Saves to `to`, or to the project's own file.
+fn save(open: &mut Open, to: Option<PathBuf>) -> Result<PathBuf, String> {
+    let path = to.or_else(|| open.file.clone()).ok_or("choose where to save it")?;
+    if !is_project(&path) {
+        return Err("a project is saved as a .json file".into());
+    }
+    let text = mx_import::export(open.session.project())?.to_string();
+    let original = open.keep && open.file.as_ref() == Some(&path) && path.exists();
+    if original {
+        std::fs::copy(&path, with_added(&path, "bak")).map_err(|e| format!("no backup copy: {e}"))?;
+    }
+    write(&path, &text).map_err(|e| e.to_string())?;
+    // Saved elsewhere, the file that was opened has not been written over, and need not be kept any longer.
+    open.keep = false;
+    open.file = Some(path.clone());
+    open.versions.saved = open.versions.states[open.versions.at];
+    Ok(path)
+}
+
+/// Whether there is something to save and somewhere to save it.
+fn saving(open: &Open, shared: &Mutex<Shared>) {
+    let mut shared = lock(shared);
+    shared.status.unsaved = u32::from(open.versions.unsaved());
+    shared.status.has_file = u32::from(open.file.is_some());
+}
+
 fn open(path: PathBuf, shared: &Mutex<Shared>) -> Result<Open, String> {
     let tools = Tools::find()?;
+    let file = is_project(&path).then(|| path.clone());
     let project = load(&tools, &[path], 1)?;
     let duration = project.duration.as_ref().and_then(|d| d.as_f64()).unwrap_or(0.0);
     if duration <= 0.0 {
@@ -58,6 +148,10 @@ fn open(path: PathBuf, shared: &Mutex<Shared>) -> Result<Open, String> {
     Ok(Open {
         proxying,
         session: Session::new(project),
+        versions: Versions::new(),
+        keep: file.is_some(),
+        file,
+        stuck: false,
         media,
         mix,
         duration,
@@ -110,6 +204,7 @@ fn trim(open: &mut Open, id: &LayerId, how: u32, time: f64) -> Result<bool, Erro
         return Ok(false);
     };
     open.session.execute(command)?;
+    open.versions.edit();
     Ok(true)
 }
 
@@ -124,6 +219,7 @@ fn edited(open: &mut Open, shared: &Mutex<Shared>) {
     }
     open.pacer.redraw();
     let clips = timeline(open);
+    saving(open, shared);
     let mut shared = lock(shared);
     shared.clips = clips;
     shared.status.revision += 1;
@@ -215,6 +311,9 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
         };
         while let Some(next) = command {
             let undo = matches!(next, Command::Undo);
+            if let Some(open) = &mut current {
+                open.stuck = false;
+            }
             match next {
                 Command::Quit => return,
                 Command::Open(path) => {
@@ -227,6 +326,8 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                             status.status.duration = opened.duration;
                             status.status.revision += 1;
                             status.clips = clips;
+                            status.status.unsaved = 0;
+                            status.status.has_file = u32::from(opened.file.is_some());
                             current = Some(opened);
                         }
                         Err(why) => status.say(format!("Cannot open {}: {why}", path.display())),
@@ -274,10 +375,26 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                     if let Some(open) = &mut current {
                         let done = if undo { open.session.undo() } else { open.session.redo() };
                         match done {
-                            Ok(()) => edited(open, shared),
+                            Ok(()) => {
+                                let at = open.versions.at;
+                                open.versions.at = if undo { at - 1 } else { at + 1 };
+                                edited(open, shared);
+                            }
                             Err(why) => lock(shared).say(refusal(why)),
                         }
                     }
+                }
+                Command::Save(to) => {
+                    let done = match &mut current {
+                        Some(open) => save(open, to).inspect(|_| saving(open, shared)),
+                        None => Err("nothing is open".into()),
+                    };
+                    let mut shared = lock(shared);
+                    match done {
+                        Ok(path) => shared.say(format!("Saved {}.", path.display())),
+                        Err(why) => shared.say(format!("Cannot save: {why}")),
+                    }
+                    shared.status.saves += 1;
                 }
                 Command::Seek(t) => {
                     if let Some(open) = &mut current {
@@ -288,7 +405,9 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
             command = inbox.try_recv().ok();
         }
         let elapsed = std::mem::replace(&mut ticked, Instant::now()).elapsed().as_secs_f64();
-        let Some(open) = &mut current else { continue };
+        let Some(open) = current.as_mut().filter(|o| !o.stuck) else {
+            continue;
+        };
         // Follow the sound device: it may be lost, or the default may change.
         let mut lost = open.clock.error().is_some();
         if !lost && looked.elapsed() >= Duration::from_secs(1) {
@@ -305,8 +424,8 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
         }
         if let Err(why) = frame(&gpu, open, area, elapsed, shared) {
             lock(shared).say(why);
-            // The same frame would fail again, so wait for the next command.
-            current = None;
+            // The same frame would fail again, so wait for the next command. The project stays, to be saved.
+            open.stuck = true;
         }
     }
 }

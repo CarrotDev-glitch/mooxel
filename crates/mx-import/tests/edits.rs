@@ -1,5 +1,5 @@
 use mx_import::{export, import};
-use mx_model::{Command, Edit, Format, Geometry, Project, Session, Store};
+use mx_model::{Command, Edit, Format, Geometry, Project, Session, Store, Trim};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -303,4 +303,27 @@ fn every_sample_saves_and_reloads_losslessly() {
         assert_eq!(export(back.project()).unwrap(), source, "{}", path.display());
         std::fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+#[test]
+fn a_trimmed_clip_is_the_same_after_saving_and_opening() {
+    let mut s = open("video.mooxel.json");
+    let id = s
+        .project()
+        .rows()
+        .into_keys()
+        .find(|id| s.project().layer(id).is_some_and(|l| l.extra.contains_key("media")))
+        .expect("a video clip on the timeline");
+    let row = s.project().rows()[&id];
+    let middle = (row.start + row.end) / 2.0;
+    for trim in [Trim::End(row.end - 0.25), Trim::RippleStart(middle)] {
+        let command = s.project().trim(&id, trim, Some(30.0)).unwrap().expect("a change");
+        s.execute(command).unwrap();
+    }
+    let saved = export(s.project()).unwrap().to_string();
+    let reopened = import(&saved).unwrap();
+    assert_eq!(reopened.rows(), s.project().rows());
+    let data = |p: &Project| p.layer(&id).unwrap().extra["media"]["data"].clone();
+    assert_eq!(data(&reopened), data(s.project()));
+    assert_eq!(reopened.layer(&id).unwrap().keys, s.project().layer(&id).unwrap().keys);
 }

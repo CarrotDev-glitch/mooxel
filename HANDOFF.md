@@ -1,3 +1,18 @@
+# Latest: saving (29 December 2026)
+- Added (`phase4-save.patch`, applies after `phase4-trim.patch`): Save button, Ctrl+S, Ctrl+Shift+S (save as), an
+  "unsaved changes" title, and a question before Open or closing the window would lose edits.
+- A project file is written back to itself; the first save of each opened file copies it to `<name>.json.bak`.
+  A video opened directly asks for a `.json` name, and that file holds the whole video.
+- A frame that cannot be drawn no longer discards the project, so edits can still be saved.
+- Not covered: no autosave or crash recovery (`mx_model::Store` is not used yet); edits are lost if the app
+  crashes. A file changed by another program while open is written over (the `.bak` holds it as of the save).
+- Checked on Linux: fmt, clippy, 137 tests, `EngineCheck`, the window's C# against stand-in types.
+  **Not run: Windows build, WinUI app.** The owner will test later. The saved file has not been opened in the
+  HTML editor.
+- Next: snapping, then roll, slip and slide; autosave.
+
+---
+
 # Latest: clip selection and trims (29 December 2026)
 - Added (`phase4-trim.patch`, applies after `phase4-timeline.patch`): click a clip to select it; drag its edges;
   `[` `]` trim to the playhead; Q W ripple trim; Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z undo and redo; Esc clears.
