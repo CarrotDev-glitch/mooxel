@@ -1,3 +1,10 @@
+# Latest: blurry window and dialogs (29 December 2026)
+
+- Owner's screenshot: app and Open dialog blurred. Added `ui/Mooxel/app.manifest` (PerMonitorV2), one commit, as a
+  patch. Not built or run on Windows.
+
+---
+
 # Latest: timeline bugs from the owner's test (29 December 2026)
 
 ## State
