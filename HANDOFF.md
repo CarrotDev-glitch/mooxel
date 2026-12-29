@@ -1,3 +1,38 @@
+# Latest: CI crash fixed, app run on the owner's PC (29 December 2026)
+
+## State
+- Branch `phase3-media` at `c50a84c`, PR #4 into `main` **open, not merged**. `main` is at `1f2de7f`.
+- CI passed on Windows and Ubuntu at `4a6de7f`. CI for `c50a84c` was still running when this was written: check it.
+- Both builds work on the owner's PC (`mx-engine` release and the WinUI app, x64). Clone: `C:\Users\hp\Downloads\mooxel`.
+
+## Done this session
+- Fixed the Windows CI crash (`STATUS_ACCESS_VIOLATION` in the `mx-engine` tests). Likely cause, from reading
+  cpal 0.16.0: its process-wide device enumerator is made on the first engine thread, and COM is closed when that
+  thread ends. `mx-output/src/device.rs` now makes it on a thread that never ends. CI passed once with this.
+- A first fix (one shared GPU device) did not help and was reverted.
+- A timeline click on an empty part or the ruler no longer clears the selection; Escape still does.
+
+## Seen by the owner in the app
+- Opening a video, saving a project, trimming and snapping work.
+- Not reported yet: playback smoothness and sound, ripple, roll, slip, slide, move.
+- The window "seems low quality". Not settled whether blurry or plain. There is no `app.manifest`; the DPI
+  awareness value in Task Manager was asked for and not reported.
+- A test step "press [, then ]" is wrong as written: after `[` the playhead is at the clip's start, so `]` is
+  refused until the playhead is moved.
+
+## Next
+1. Check CI on `c50a84c`, confirm playback, then the owner merges PR #4.
+2. New branch `phase4-split` from `main`: split a clip at the playhead.
+3. Then marks and autosave. Inspector, colour panel, gizmo and transitions browser are not started
+   (Phase 4 roughly 25% done, a judgement from the plan's feature list).
+
+## Working notes
+- The owner uses PowerShell in VS Code. Give ready-to-paste commands. Do not merge for them.
+- The assistant's sandbox could read the public repository but had no login to push.
+- The `SHA256SUMS` of the `_32` package was stale (matched `ba47793`), and its `repo/` was two commits behind.
+
+---
+
 # Latest: Phase 4 snapshot integrated (29 December 2026)
 - Applied the missing `phase4-timeline`, `phase4-trim`, `phase4-save`, and `phase4-tools` patches as separate commits
   after the already-present shell and proxy-wait work. The result matches `repo/`, including `PROXY_HEIGHT = 1080`;
