@@ -1,3 +1,10 @@
+# Latest: clock past the end after turning Loop off (29 December 2026)
+
+- Owner saw 135.46 / 75.58 s. The time heard kept what earlier loop wraps had added. Fixed in `mx-output`, with a
+  test that failed before. One commit, as a patch.
+
+---
+
 # Latest: zoom out past fit (29 December 2026)
 
 - Zooming out goes on until the furthest clip ends halfway across. Shift+Z still fits the timeline to the width.

@@ -31,12 +31,15 @@ pub struct Feed {
     latency: f64,
     /// Where playing began or was moved to. Nothing earlier is heard.
     floor: f64,
+    /// How far looping had jumped back by then, in seconds.
+    jumped: f64,
 }
 
 impl Feed {
     /// `mix` starts at time zero. `rate` and `channels` are the device's.
     pub fn new(transport: Transport, mix: Arc<Stereo>, rate: u32, channels: u16) -> Self {
         let start = transport.unlooped();
+        let jumped = start - transport.time();
         Self {
             transport,
             mix,
@@ -46,6 +49,7 @@ impl Feed {
             buffer_start: start,
             latency: 0.0,
             floor: start,
+            jumped,
         }
     }
 
@@ -65,6 +69,7 @@ impl Feed {
         if now(&self.transport) != before {
             self.between = None;
             self.floor = self.transport.unlooped();
+            self.jumped = self.floor - self.transport.time();
             self.buffer_start = self.floor;
         }
         out
@@ -124,10 +129,13 @@ impl Feed {
         };
         let end = self.transport.unlooped();
         let heard = (self.buffer_start + speed * (since.max(0.0) - self.latency)).clamp(self.floor.min(end), self.floor.max(end));
+        // How far behind the position that is, so that what looping has added up does not show.
+        let time = position + heard - end;
+        let wrapped = end - position > self.jumped + 1e-9;
         match self.transport.looped() {
-            // Past the end of the loop, as counted without jumps: that is in a later time round.
-            Some((a, b)) if end > position && heard >= b => a + (heard - b) % (b - a),
-            _ => heard,
+            // Before the loop's start: still in the time round before the last jump.
+            Some((a, b)) if wrapped && time < a => (b - (a - time)).max(a),
+            _ => time.max(0.0),
         }
     }
 }

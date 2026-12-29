@@ -122,3 +122,22 @@ fn the_time_heard_goes_round_with_the_loop() {
     assert!((feed.heard(0.05) - 1.95).abs() < 1e-3);
     assert!((feed.heard(0.15) - 1.05).abs() < 1e-3);
 }
+
+#[test]
+fn the_time_heard_stays_on_the_timeline_after_looping() {
+    let mut t = Transport::new(10.0, 30.0);
+    t.set_loop(Some((0.0, 10.0)));
+    t.seek(9.9);
+    t.play();
+    let mut feed = Feed::new(t, Arc::new(Stereo::silent(0)), 48_000, 2);
+    let mut out = vec![0.0; 9_600 * 2];
+    // Once round the loop.
+    feed.fill(&mut out, 0.0);
+    // Seeking while still looping, then turning the loop off.
+    feed.control(|t| t.seek(4.0));
+    feed.fill(&mut out, 0.0);
+    assert!((feed.heard(0.1) - 4.1).abs() < 1e-3, "{}", feed.heard(0.1));
+    feed.control(|t| t.set_loop(None));
+    feed.fill(&mut out, 0.0);
+    assert!((feed.heard(0.1) - 4.3).abs() < 1e-3, "{}", feed.heard(0.1));
+}
