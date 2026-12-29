@@ -5,7 +5,7 @@ use mx_audio::clock::{State, Transport};
 use mx_audio::mix::mixdown;
 use mx_audio::Stereo;
 use mx_media::{Media, Tools};
-use mx_model::{Error, LayerId, Session, Trim};
+use mx_model::{Command as Change, Edit, Error, LayerId, Session, Trim};
 use mx_play::{fit, load, Clock, Pacer};
 use mx_render::media::MediaSource;
 use mx_render::scene::{artboard, Options};
@@ -226,8 +226,32 @@ fn trim(open: &mut Open, id: &LayerId, how: u32, time: f64) -> Result<bool, Erro
     Ok(true)
 }
 
+/// `how` as in `mx_engine_clip`. An empty `id` splits every clip under the playhead.
+fn clip(open: &mut Open, id: String, how: u32) -> Result<(), Error> {
+    let ids: Vec<LayerId> = Some(id).filter(|i| !i.is_empty()).map(LayerId).into_iter().collect();
+    let edit = match how {
+        0 => Edit::Split {
+            ids,
+            at: open.clock.now(0.0),
+        },
+        1 | 2 => Edit::Delete { ids, ripple: how == 2 },
+        3 => Edit::Duplicate { ids },
+        _ => return Err(Error::Invalid("Unknown clip operation.")),
+    };
+    open.session.execute(Change::Edit(edit))?;
+    open.versions.edit();
+    Ok(())
+}
+
 /// Brings the sound, the timeline and the picture up to date after an edit.
 fn edited(open: &mut Open, shared: &Mutex<Shared>) {
+    open.media.adopt(open.session.project());
+    let duration = open.session.project().length();
+    if duration != open.duration {
+        open.duration = duration;
+        open.clock.control(|c| c.set_duration(duration));
+        lock(shared).status.duration = duration;
+    }
     match mixdown(open.session.project(), &open.media, 0.0, open.duration, false) {
         Ok(mixed) => {
             open.mix = Arc::new(mixed.audio);
@@ -385,6 +409,14 @@ pub(crate) fn run(inbox: &Receiver<Command>, shared: &Mutex<Shared>) {
                         match trim(open, &LayerId(id), how, time) {
                             Ok(true) => edited(open, shared),
                             Ok(false) => {}
+                            Err(why) => lock(shared).say(refusal(why)),
+                        }
+                    }
+                }
+                Command::Clip(id, how) => {
+                    if let Some(open) = &mut current {
+                        match clip(open, id, how) {
+                            Ok(()) => edited(open, shared),
                             Err(why) => lock(shared).say(refusal(why)),
                         }
                     }

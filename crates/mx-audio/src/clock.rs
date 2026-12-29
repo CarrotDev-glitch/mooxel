@@ -52,6 +52,12 @@ impl Transport {
         }
     }
 
+    /// The project's length changed.
+    pub fn set_duration(&mut self, seconds: f64) {
+        self.length = (seconds.max(0.0) * f64::from(RATE)).round();
+        self.position = self.position.min(self.length);
+    }
+
     pub fn seek(&mut self, seconds: f64) {
         self.position = (seconds * f64::from(RATE)).round().clamp(0.0, self.length);
     }

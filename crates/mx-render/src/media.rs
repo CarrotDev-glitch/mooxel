@@ -2,7 +2,7 @@
 //! decoded here.
 
 use crate::Frame;
-use mx_model::{LayerId, Project};
+use mx_model::{Layer, LayerId, Project};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -25,28 +25,48 @@ pub trait MediaSource {
 /// Largest decoded picture, in pixels. The file is not trusted.
 const MAX_PIXELS: u64 = 8192 * 8192;
 
+/// What names a layer's file: its asset, or the source written on it.
+pub fn source_of(layer: &Layer) -> Option<&str> {
+    let media = layer.extra.get("media")?;
+    media["data"]["assetId"]
+        .as_str()
+        .or_else(|| layer.extra.get("data").and_then(|d| d.get("assetId")).and_then(Value::as_str))
+        .or_else(|| media["src"].as_str())
+}
+
 /// The still images embedded in a project.
 #[derive(Debug, Default)]
-pub struct Stills(BTreeMap<LayerId, (u32, u32, Vec<u8>)>);
+pub struct Stills {
+    pictures: BTreeMap<String, (u32, u32, Vec<u8>)>,
+    layers: BTreeMap<LayerId, String>,
+}
+
+fn images(project: &Project) -> impl Iterator<Item = (&Layer, &str)> {
+    let image = |l: &&Layer| l.extra.get("media").is_some_and(|m| m["kind"] == "image");
+    project.layers.iter().filter(image).filter_map(|l| Some((l, source_of(l)?)))
+}
 
 impl Stills {
     pub fn new(project: &Project) -> Result<Self, String> {
         let assets = project.assets().map_err(|e| e.to_string())?;
-        let mut out = BTreeMap::new();
-        for layer in &project.layers {
-            let Some(media) = layer.extra.get("media").filter(|m| m["kind"] == "image") else {
-                continue;
-            };
-            let id = layer.extra.get("data").and_then(|d| d.get("assetId")).and_then(Value::as_str);
-            let url = id
-                .and_then(|id| assets.iter().find(|a| a.id == id))
-                .map(|a| a.data.as_str())
-                .or_else(|| media["src"].as_str());
-            if let Some(url) = url.filter(|u| u.starts_with("data:")) {
-                out.insert(layer.id.clone(), decode(url)?);
+        let mut pictures = BTreeMap::new();
+        for (_, source) in images(project) {
+            let url = assets.iter().find(|a| a.id == source).map_or(source, |a| a.data.as_str());
+            if url.starts_with("data:") && !pictures.contains_key(source) {
+                pictures.insert(source.to_string(), decode(url)?);
             }
         }
-        Ok(Self(out))
+        let mut out = Self {
+            pictures,
+            layers: BTreeMap::new(),
+        };
+        out.adopt(project);
+        Ok(out)
+    }
+
+    /// Follow an edit that added layers, or gave an id to another file's clip. Nothing new is decoded.
+    pub fn adopt(&mut self, project: &Project) {
+        self.layers = images(project).map(|(l, source)| (l.id.clone(), source.to_string())).collect();
     }
 }
 
@@ -69,10 +89,14 @@ fn decode(url: &str) -> Result<(u32, u32, Vec<u8>), String> {
 
 impl MediaSource for Stills {
     fn frame(&self, layer: &LayerId, _seconds: f64) -> Result<Option<Frame>, String> {
-        Ok(self.0.get(layer).map(|(width, height, rgba)| Frame {
-            width: *width,
-            height: *height,
-            rgba: rgba.clone(),
-        }))
+        Ok(self
+            .layers
+            .get(layer)
+            .and_then(|s| self.pictures.get(s))
+            .map(|(width, height, rgba)| Frame {
+                width: *width,
+                height: *height,
+                rgba: rgba.clone(),
+            }))
     }
 }

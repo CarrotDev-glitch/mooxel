@@ -1,7 +1,7 @@
 //! Keyframe values at a time, as the editor's keyframe engine reads them.
 
 use crate::easing::{self, Wrap};
-use mx_model::{Key, Layer};
+use crate::{Key, Layer};
 use serde_json::Value;
 
 pub fn number(n: &serde_json::Number) -> f64 {
@@ -47,6 +47,11 @@ fn progress(key: &Key, u: f64) -> f64 {
 }
 
 pub fn value(layer: &Layer, name: &str, t: f64, wrap: Wrap) -> Option<f64> {
-    let (a, b, u) = span(track(layer, name)?, t, wrap)?;
+    along(track(layer, name)?, t, wrap)
+}
+
+/// The value of one property's keys at `t`.
+pub fn along(keys: &[Key], t: f64, wrap: Wrap) -> Option<f64> {
+    let (a, b, u) = span(keys, t, wrap)?;
     Some(number(&a.value) + (number(&b.value) - number(&a.value)) * u)
 }

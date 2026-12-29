@@ -21,6 +21,15 @@ public struct Status
     public uint HasFile;
 }
 
+/// <summary>What to do with a clip; the numbers of `mx_engine_clip`.</summary>
+public enum ClipOp : uint
+{
+    Split,
+    Delete,
+    RippleDelete,
+    Duplicate,
+}
+
 /// <summary>How to trim; the numbers of `mx_engine_trim`.</summary>
 public enum Trim : uint
 {
@@ -66,6 +75,9 @@ public sealed class Engine : IDisposable
     /// <summary>Trims the clip of a layer. `time` is where something was dropped, or for Slip and Slide the frames to
     /// go by.</summary>
     public void TrimClip(string id, Trim how, double time = 0) => mx_engine_trim(Handle, id, (uint)how, time);
+    /// <summary>Splits at the playhead, deletes or duplicates the clip of a layer. An empty id splits every clip
+    /// under the playhead.</summary>
+    public void EditClip(string id, ClipOp how) => mx_engine_clip(Handle, id, (uint)how);
     public void Undo() => mx_engine_undo(Handle);
     public void Redo() => mx_engine_redo(Handle);
 
@@ -102,6 +114,7 @@ public sealed class Engine : IDisposable
     [DllImport(Library)] private static extern int mx_engine_frame(IntPtr engine, byte[] pixels, nuint length);
     [DllImport(Library)] private static extern nuint mx_engine_clips(IntPtr engine, byte[]? text, nuint length);
     [DllImport(Library)] private static extern void mx_engine_trim(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, uint how, double time);
+    [DllImport(Library)] private static extern void mx_engine_clip(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, uint how);
     [DllImport(Library)] private static extern void mx_engine_undo(IntPtr engine);
     [DllImport(Library)] private static extern void mx_engine_redo(IntPtr engine);
     [DllImport(Library)] private static extern void mx_engine_save(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string? path);

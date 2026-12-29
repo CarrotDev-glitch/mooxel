@@ -4,7 +4,7 @@ use crate::{decode_audio, probe, proxy, Decoder, Info, Tools, Video};
 use mx_audio::mix::AudioSource;
 use mx_audio::Stereo;
 use mx_model::{LayerId, Project};
-use mx_render::media::{MediaSource, Stills};
+use mx_render::media::{source_of, MediaSource, Stills};
 use mx_render::Frame;
 use serde_json::Value;
 use std::collections::{BTreeMap, VecDeque};
@@ -171,6 +171,8 @@ pub struct Media {
     waited: AtomicU64,
     files: Vec<Arc<Open>>,
     layers: BTreeMap<LayerId, usize>,
+    /// The file of each asset or source.
+    sources: BTreeMap<String, usize>,
     cache: Mutex<Cache>,
     /// Clips whose file could not be opened, with the reason. They render as missing.
     pub problems: Vec<(LayerId, String)>,
@@ -282,6 +284,7 @@ impl Media {
             waited: AtomicU64::new(0),
             files: Vec::new(),
             layers: BTreeMap::new(),
+            sources: BTreeMap::new(),
             cache: Mutex::default(),
             problems: Vec::new(),
         };
@@ -304,11 +307,13 @@ impl Media {
             };
             if let Some(&at) = seen.get(url) {
                 out.layers.insert(layer.id.clone(), at);
+                out.sources.extend(source_of(layer).map(|s| (s.to_string(), at)));
                 continue;
             }
             match open(tools, url, proxy) {
                 Ok(file) => {
                     seen.insert(url, out.files.len());
+                    out.sources.extend(source_of(layer).map(|s| (s.to_string(), out.files.len())));
                     out.layers.insert(layer.id.clone(), out.files.len());
                     out.files.push(Arc::new(file));
                 }
@@ -316,6 +321,18 @@ impl Media {
             }
         }
         Ok(out)
+    }
+
+    /// Follow an edit that added layers, or gave an id to another file's clip. No file is opened.
+    pub fn adopt(&mut self, project: &Project) {
+        self.stills.adopt(project);
+        let playable = project
+            .layers
+            .iter()
+            .filter(|l| l.extra.get("media").is_some_and(|m| m["kind"] == "video" || m["kind"] == "audio"));
+        self.layers = playable
+            .filter_map(|l| Some((l.id.clone(), *self.sources.get(source_of(l)?)?)))
+            .collect();
     }
 
     pub fn info(&self, layer: &LayerId) -> Option<&Info> {

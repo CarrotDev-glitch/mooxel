@@ -1,3 +1,30 @@
+# Latest: slice 1 built (split, delete, duplicate) (29 December 2026)
+
+## State
+- Base `phase3-media` at `4a80377`; slice 1 is one commit on top, handed over as a patch. Not pushed, no CI yet.
+- Linux: `cargo test --all` 149 passed, clippy `-D warnings` and fmt clean, `EngineCheck` passes.
+- NOT compiled: the WinUI app (`MainWindow.xaml.cs`, keys S, Del, Shift+Del, Ctrl+D). Windows CI or the owner's PC.
+
+## Done
+- `Edit::Split`, `Delete{ripple}`, `Duplicate` in `mx-model/src/clips.rs`; `mx_engine_clip`; `Media::adopt`
+  (new layers find their files); project length, clock and status follow an edit.
+- `easing.rs` and `sample.rs` moved to `mx-model`.
+- Fixed: trims now update `state.v.d[id].r`, which the HTML editor applies on open.
+- Editor rows are pixels at a fixed px/second: lengthening widens `row-bg`.
+- Checked in the HTML editor (patched with `kit/editor-save-fix/patch.py`): original, split, ripple delete and
+  duplicate files open with the right ranges (one 1 ms rounding). Not checked there: picture, layer names, keys.
+
+## Differences from the HTML editor, and known gaps
+- Lengthening the project stretches only non-video, non-audio clips that ran to the old end.
+- Audio tracks locked through `p1.mtrk` are not read; only layer lock (`cls`, `state.t.m`).
+- Q/W and slide move a split part's own keys, but the editor reads the first part's keys on open (older
+  behaviour, an existing test expects it). Matters only for keyframed split clips. Ripple delete handles it.
+- Project length limit stays 600 s.
+
+## Next: slice 2 (layer headers), see the entry below.
+
+---
+
 # Latest: Inspector + Timeline research; NO CODE CHANGED (29 December 2026)
 
 ## Next session: start here

@@ -1,10 +1,13 @@
 //! Project model, reversible commands, undo/redo, journal and storage.
 //! The source JSON is kept as it is; typed values are read from it and written back into it.
+mod clips;
 mod command;
 mod css;
+pub mod easing;
 mod edit;
 mod history;
 mod project;
+pub mod sample;
 mod store;
 mod timeline;
 mod types;

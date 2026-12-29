@@ -17,6 +17,7 @@ pub(crate) enum Command {
     Seek(f64),
     Area(u32, u32),
     Trim(String, u32, f64),
+    Clip(String, u32),
     Undo,
     Redo,
     /// To this file, or with `None` to the one the project came from.
@@ -179,6 +180,21 @@ pub unsafe extern "C" fn mx_engine_trim(engine: *const Engine, id: *const c_char
     };
     if let (Ok(id), true) = (CStr::from_ptr(id).to_str(), time.is_finite()) {
         engine.send(Command::Trim(id.into(), how, time));
+    }
+}
+
+/// Works on the clip of layer `id`. `how`: 0 split at the playhead, 1 delete, 2 delete and close the gap,
+/// 3 duplicate. With an empty `id`, 0 splits every clip under the playhead.
+///
+/// # Safety
+/// `engine` must come from `mx_engine_new`; `id` must be a NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn mx_engine_clip(engine: *const Engine, id: *const c_char, how: u32) {
+    let (Some(engine), false) = (engine.as_ref(), id.is_null()) else {
+        return;
+    };
+    if let Ok(id) = CStr::from_ptr(id).to_str() {
+        engine.send(Command::Clip(id.into(), how));
     }
 }
 
@@ -473,6 +489,18 @@ mod tests {
         wait(engine, "reopened", |s| s.busy == 0 && s.revision == 7);
         assert_eq!(clips(engine), before);
         assert_eq!(before, "a\t0\t0.000\t2.000\t0.000\t10.000\t1\t\ta\n");
+
+        // A duplicate shares the track; splitting and deleting the copy with its gap leave the first clip.
+        unsafe { mx_engine_clip(engine, a.as_ptr(), 3) };
+        wait(engine, "duplicate", |s| s.revision == 8);
+        assert!(clips(engine).contains("el-new-1\t0\t2.000\t4.000"), "{}", clips(engine));
+        unsafe { mx_engine_seek(engine, 3.0) };
+        wait(engine, "seek", |s| s.time == 3.0);
+        unsafe { mx_engine_clip(engine, c"".as_ptr(), 0) };
+        wait(engine, "split", |s| s.revision == 9);
+        unsafe { mx_engine_clip(engine, c"el-new-1".as_ptr(), 2) };
+        wait(engine, "delete", |s| s.revision == 10);
+        assert!(clips(engine).contains("el-new-2\t0\t2.000\t3.000"), "{}", clips(engine));
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 3, "no temporary file is left");
         unsafe { mx_engine_free(engine) };
         std::fs::remove_dir_all(folder).unwrap();

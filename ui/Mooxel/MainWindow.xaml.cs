@@ -30,6 +30,8 @@ public sealed partial class MainWindow : Window
     private bool closing;
     private bool picking;
     private string? selected;
+    // The clips there were when a duplicate was asked for, to select the new one.
+    private HashSet<string>? beforeCopy;
     // What is being dragged, if something is: which clip, by what, where its edge or start is now, where the
     // pointer began and the clip as drawn.
     private (Clip Clip, Part Part, double Time, double From, Border Bar)? dragged;
@@ -78,6 +80,10 @@ public sealed partial class MainWindow : Window
         // `[` and `]` have no names among the virtual keys.
         Shortcut((VirtualKey)219, () => TrimSelected(Trim.Start));
         Shortcut((VirtualKey)221, () => TrimSelected(Trim.End));
+        Shortcut(VirtualKey.S, () => engine.EditClip(selected ?? "", ClipOp.Split));
+        Shortcut(VirtualKey.Delete, () => EditSelected(ClipOp.Delete));
+        Shortcut(VirtualKey.Delete, () => EditSelected(ClipOp.RippleDelete), VirtualKeyModifiers.Shift);
+        Shortcut(VirtualKey.D, () => EditSelected(ClipOp.Duplicate), VirtualKeyModifiers.Control);
         Shortcut(VirtualKey.Q, () => TrimSelected(Trim.RippleStart));
         Shortcut(VirtualKey.W, () => TrimSelected(Trim.RippleEnd));
         Shortcut(VirtualKey.Z, engine.Undo, VirtualKeyModifiers.Control);
@@ -139,6 +145,16 @@ public sealed partial class MainWindow : Window
             revision = status.Revision;
             duration = status.Duration;
             clips = engine.Clips().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(Clip.Parse).ToArray();
+            if (beforeCopy is not null && clips.FirstOrDefault(c => !beforeCopy.Contains(c.Id)) is { } copy)
+            {
+                selected = copy.Id;
+                beforeCopy = null;
+            }
+            // A deleted clip cannot stay selected.
+            if (!clips.Any(c => c.Id == selected))
+            {
+                selected = null;
+            }
             DrawTimeline();
         }
         if (duration > 0)
@@ -221,6 +237,17 @@ public sealed partial class MainWindow : Window
             return;
         }
         engine.TrimClip(selected, how, frames);
+    }
+
+    private void EditSelected(ClipOp how)
+    {
+        if (selected is null)
+        {
+            Note.Text = "Select a clip first.";
+            return;
+        }
+        beforeCopy = how == ClipOp.Duplicate ? clips.Select(c => c.Id).ToHashSet() : null;
+        engine.EditClip(selected, how);
     }
 
     private void Select(string? id)

@@ -2,7 +2,7 @@
 //! which also makes undo exact.
 use crate::timeline::{px, setting};
 use crate::view::{camel, BASE_PROPS};
-use crate::{css, Command, Effect, Error, Format, Geometry, LayerId, Mask, Project, Row, ThreeD};
+use crate::{clips, css, Command, Effect, Error, Format, Geometry, LayerId, Mask, Project, Row, ThreeD};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Number, Value};
 
@@ -68,6 +68,20 @@ pub enum Edit {
         trim_in: f64,
         trim_out: f64,
     },
+    /// Cut clips in two at `at`. With no `ids`, every clip under it except the background.
+    Split {
+        ids: Vec<LayerId>,
+        at: f64,
+    },
+    /// With `ripple`, later clips move up to close the gap.
+    Delete {
+        ids: Vec<LayerId>,
+        ripple: bool,
+    },
+    /// Copy clips to the end of the selection.
+    Duplicate {
+        ids: Vec<LayerId>,
+    },
 }
 
 /// Settings the editor applies from `state.x`, by attribute, with the key prefix used there.
@@ -113,7 +127,7 @@ fn path(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|s| s.to_string()).collect()
 }
 
-fn set_path(parts: &[&str], value: Option<Value>) -> Command {
+pub(crate) fn set_path(parts: &[&str], value: Option<Value>) -> Command {
     Command::SetPath { path: path(parts), value }
 }
 
@@ -464,6 +478,18 @@ impl Edit {
             Edit::ClipRange { id, start, end, source } => clip_range(p, id, Row { start: *start, end: *end }, *source)?,
             Edit::ClipShift { id, by, keys } => clip_shift(p, id, *by, *keys)?,
             Edit::ClipSlip { id, trim_in, trim_out } => clip_slip(p, id, *trim_in, *trim_out)?,
+            Edit::Split { ids, at } => {
+                clips::split(p, undo, ids, *at)?;
+                Vec::new()
+            }
+            Edit::Delete { ids, ripple } => {
+                clips::delete(p, undo, ids, *ripple)?;
+                Vec::new()
+            }
+            Edit::Duplicate { ids } => {
+                clips::duplicate(p, undo, ids)?;
+                Vec::new()
+            }
         })
     }
 }
@@ -500,7 +526,7 @@ fn media_writes(p: &Project, id: &LayerId, key: &str, value: Option<String>) -> 
 }
 
 /// Settings in the `data` of a media layer, and in the copy under `state.v` where there is one.
-fn media_data(p: &Project, id: &LayerId, set: &[(&str, Option<String>)]) -> Result<Vec<Command>, Error> {
+pub(crate) fn media_data(p: &Project, id: &LayerId, set: &[(&str, Option<String>)]) -> Result<Vec<Command>, Error> {
     let Some(Value::Object(mut media)) = p.require(id)?.extra.get("media").cloned() else {
         return Err(Error::Invalid("not a media layer"));
     };
@@ -530,12 +556,12 @@ fn media_data(p: &Project, id: &LayerId, set: &[(&str, Option<String>)]) -> Resu
 }
 
 /// A setting as the editor keeps it, without the noise of the arithmetic.
-fn text(v: f64) -> String {
+pub(crate) fn text(v: f64) -> String {
     ((v * 1e6).round() / 1e6).to_string()
 }
 
 /// Write one row of `state.c`, in the units of `row-bg`.
-fn row_write(p: &Project, id: &LayerId, to: Row) -> Result<Command, Error> {
+pub(crate) fn row_write(p: &Project, id: &LayerId, to: Row) -> Result<Command, Error> {
     const NO_ROW: Error = Error::Invalid("the layer has no timeline row");
     let mut rows = p.rest.get("doc").and_then(|d| d["state"]["c"].as_array()).ok_or(NO_ROW)?.clone();
     let full = rows
@@ -552,7 +578,14 @@ fn row_write(p: &Project, id: &LayerId, to: Row) -> Result<Command, Error> {
     let scale = full / p.length();
     row.insert("left".into(), json!(format!("{}px", text(to.start * scale))));
     row.insert("width".into(), json!(format!("{}px", text((to.end - to.start) * scale))));
-    Ok(set_path(&["doc", "state", "c"], Some(Value::Array(rows))))
+    let mut out = vec![set_path(&["doc", "state", "c"], Some(Value::Array(rows)))];
+    // The editor sets the rows from its `state.v` ranges when it opens a file.
+    if p.state("v", &LayerId("d".into())).and_then(|d| d.get(&id.0)).is_some() {
+        let seconds = |v: f64| time(v).map(Value::Number);
+        let range = Value::Array(vec![seconds(to.start)?, seconds(to.end)?]);
+        out.push(set_path(&["doc", "state", "v", "d", &id.0, "r"], Some(range)));
+    }
+    Ok(Command::Batch(out))
 }
 
 /// The editor's `videoAfterTrim`.
@@ -594,7 +627,7 @@ fn clip_range(p: &Project, id: &LayerId, to: Row, source: Option<f64>) -> Result
     Ok(out)
 }
 
-fn time(seconds: f64) -> Result<Number, Error> {
+pub(crate) fn time(seconds: f64) -> Result<Number, Error> {
     let t = (seconds.max(0.0) * 1e6).round() / 1e6;
     // whole seconds are written without a decimal point, as the editor writes them
     if t.fract() == 0.0 {
@@ -605,7 +638,7 @@ fn time(seconds: f64) -> Result<Number, Error> {
 }
 
 /// The editor's `rippleShift`, for one clip.
-fn clip_shift(p: &Project, id: &LayerId, by: f64, with_keys: bool) -> Result<Vec<Command>, Error> {
+pub(crate) fn clip_shift(p: &Project, id: &LayerId, by: f64, with_keys: bool) -> Result<Vec<Command>, Error> {
     let was = *p.rows().get(id).ok_or(Error::Invalid("the layer has no timeline row"))?;
     if !(by.is_finite() && was.start + by >= -1e-3) {
         return Err(Error::Invalid("a clip cannot start before the timeline"));
