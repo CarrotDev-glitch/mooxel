@@ -56,10 +56,17 @@ pub enum Edit {
         end: f64,
         source: Option<f64>,
     },
-    /// Move a clip in time, with its footage and, for video and sound, its keyframes.
+    /// Move a clip in time with its footage, and with its keyframes if `keys`.
     ClipShift {
         id: LayerId,
         by: f64,
+        keys: bool,
+    },
+    /// Show another part of the file, without moving the clip.
+    ClipSlip {
+        id: LayerId,
+        trim_in: f64,
+        trim_out: f64,
     },
 }
 
@@ -455,7 +462,8 @@ impl Edit {
             }
             Edit::MediaData { id, key, value } => media_writes(p, id, key, value.clone())?,
             Edit::ClipRange { id, start, end, source } => clip_range(p, id, Row { start: *start, end: *end }, *source)?,
-            Edit::ClipShift { id, by } => clip_shift(p, id, *by)?,
+            Edit::ClipShift { id, by, keys } => clip_shift(p, id, *by, *keys)?,
+            Edit::ClipSlip { id, trim_in, trim_out } => clip_slip(p, id, *trim_in, *trim_out)?,
         })
     }
 }
@@ -597,7 +605,7 @@ fn time(seconds: f64) -> Result<Number, Error> {
 }
 
 /// The editor's `rippleShift`, for one clip.
-fn clip_shift(p: &Project, id: &LayerId, by: f64) -> Result<Vec<Command>, Error> {
+fn clip_shift(p: &Project, id: &LayerId, by: f64, with_keys: bool) -> Result<Vec<Command>, Error> {
     let was = *p.rows().get(id).ok_or(Error::Invalid("the layer has no timeline row"))?;
     if !(by.is_finite() && was.start + by >= -1e-3) {
         return Err(Error::Invalid("a clip cannot start before the timeline"));
@@ -607,12 +615,11 @@ fn clip_shift(p: &Project, id: &LayerId, by: f64) -> Result<Vec<Command>, Error>
         end: was.end + by,
     };
     let mut out = vec![row_write(p, id, to)?];
-    let Some(data) = p.av_data(id) else {
-        return Ok(out);
-    };
-    let anchor = setting(data, "vAnchor").unwrap_or(was.start);
-    out.extend(media_data(p, id, &[("vAnchor", Some(text(anchor + by)))])?);
-    for (prop, keys) in p.require(id)?.keys.iter().flatten() {
+    if let Some(data) = p.av_data(id) {
+        let anchor = setting(data, "vAnchor").unwrap_or(was.start);
+        out.extend(media_data(p, id, &[("vAnchor", Some(text(anchor + by)))])?);
+    }
+    for (prop, keys) in p.require(id)?.keys.iter().flatten().filter(|_| with_keys) {
         let mut keys = keys.clone();
         for key in &mut keys {
             key.time = time(key.time.as_f64().ok_or(Error::Invalid("key time"))? + by)?;
@@ -624,4 +631,20 @@ fn clip_shift(p: &Project, id: &LayerId, by: f64) -> Result<Vec<Command>, Error>
         });
     }
     Ok(out)
+}
+
+/// The editor's `slip`.
+fn clip_slip(p: &Project, id: &LayerId, trim_in: f64, trim_out: f64) -> Result<Vec<Command>, Error> {
+    let was = *p.rows().get(id).ok_or(Error::Invalid("the layer has no timeline row"))?;
+    let data = p.av_data(id).ok_or(Error::Invalid("only video and sound can be slipped"))?;
+    if !(trim_in >= 0.0 && trim_out > trim_in) {
+        return Err(Error::Invalid("the footage range is empty"));
+    }
+    let anchor = setting(data, "vAnchor").unwrap_or(was.start);
+    let set = [
+        ("vAnchor", Some(text(anchor))),
+        ("vIn", Some(text(trim_in))),
+        ("vOut", Some(text(trim_out))),
+    ];
+    media_data(p, id, &set)
 }

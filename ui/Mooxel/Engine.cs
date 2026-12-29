@@ -30,6 +30,10 @@ public enum Trim : uint
     RippleEnd,
     DragStart,
     DragEnd,
+    Move,
+    Roll,
+    Slip,
+    Slide,
 }
 
 /// <summary>The Rust engine (mx_engine). Playback runs on its own thread, so no call here waits for it.</summary>
@@ -59,7 +63,8 @@ public sealed class Engine : IDisposable
         return Encoding.UTF8.GetString(text, 0, (int)length);
     }
 
-    /// <summary>Trims the clip of a layer. `time` is where a dragged edge was dropped.</summary>
+    /// <summary>Trims the clip of a layer. `time` is where something was dropped, or for Slip and Slide the frames to
+    /// go by.</summary>
     public void TrimClip(string id, Trim how, double time = 0) => mx_engine_trim(Handle, id, (uint)how, time);
     public void Undo() => mx_engine_undo(Handle);
     public void Redo() => mx_engine_redo(Handle);
@@ -67,8 +72,8 @@ public sealed class Engine : IDisposable
     /// <summary>Saves the project; with no path, to the file it came from. `Status().Saves` goes up when done.</summary>
     public void Save(string? path = null) => mx_engine_save(Handle, path);
 
-    /// <summary>One line per clip, top layer first, with tabs between: id, start, end, how far each edge can be
-    /// dragged, 1 if it can be trimmed (else 0), and name.</summary>
+    /// <summary>One line per clip, top layer first, with tabs between: id, lane, start, end, how far each edge can be
+    /// dragged, 1 if it can be trimmed (else 0), keyframe times with commas between, and name.</summary>
     public string Clips()
     {
         var text = new byte[(int)mx_engine_clips(Handle, null, 0)];

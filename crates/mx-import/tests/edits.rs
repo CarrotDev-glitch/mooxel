@@ -317,7 +317,7 @@ fn a_trimmed_clip_is_the_same_after_saving_and_opening() {
     let row = s.project().rows()[&id];
     let middle = (row.start + row.end) / 2.0;
     for trim in [Trim::End(row.end - 0.25), Trim::RippleStart(middle)] {
-        let command = s.project().trim(&id, trim, Some(30.0)).unwrap().expect("a change");
+        let command = s.project().trim(&id, trim, &|_| Some(30.0)).unwrap().expect("a change");
         s.execute(command).unwrap();
     }
     let saved = export(s.project()).unwrap().to_string();

@@ -45,7 +45,7 @@ engine.Open(path);
 Until("second project", s => s.Revision == revision + 1 && s.Busy == 0);
 engine.TrimClip("é1", Trim.DragEnd, 4);
 Until("trim", s => s.Revision == revision + 2);
-if (engine.Clips() != "é1\t0.000\t4.000\t0.000\t10.000\t1\té1\n") throw new Exception($"wrong clips: {engine.Clips()}");
+if (engine.Clips() != "é1\t0\t0.000\t4.000\t0.000\t10.000\t1\t\té1\n") throw new Exception($"wrong clips: {engine.Clips()}");
 engine.Undo();
 Until("undo", s => s.Revision == revision + 3);
 engine.Redo();

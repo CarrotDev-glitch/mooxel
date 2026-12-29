@@ -30,8 +30,10 @@ public sealed partial class MainWindow : Window
     private bool closing;
     private bool picking;
     private string? selected;
-    // The edge being dragged, if one is: which clip, which side, where it is now and the clip as drawn.
-    private (Clip Clip, bool Left, double Time, Border Bar)? dragged;
+    // What is being dragged, if something is: which clip, by what, where its edge or start is now, where the
+    // pointer began and the clip as drawn.
+    private (Clip Clip, Part Part, double Time, double From, Border Bar)? dragged;
+    private enum Part { Left, Right, Body }
     private readonly Microsoft.UI.Xaml.Shapes.Rectangle playhead = new()
     {
         Width = 2,
@@ -44,13 +46,20 @@ public sealed partial class MainWindow : Window
     // How near an edge the pointer must be to drag it.
     private const double Grip = 8;
 
-    private sealed record Clip(string Id, double Start, double End, double Low, double High, bool Trims, string Name)
+    // How near a snap point an edge is drawn to it, in pixels.
+    private const double Snap = 7;
+
+    private sealed record Clip(string Id, int Lane, double Start, double End, double Low, double High, bool Trims,
+        double[] Keys, string Name)
     {
         public static Clip Parse(string line)
         {
             var p = line.Split('\t');
             double Number(int i) => double.Parse(p[i], CultureInfo.InvariantCulture);
-            return new Clip(p[0], Number(1), Number(2), Number(3), Number(4), p[5] == "1", p[6]);
+            var keys = p[7].Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(k => double.Parse(k, CultureInfo.InvariantCulture)).ToArray();
+            return new Clip(p[0], int.Parse(p[1], CultureInfo.InvariantCulture), Number(2), Number(3), Number(4),
+                Number(5), p[6] == "1", keys, p[8]);
         }
     }
 
@@ -75,6 +84,12 @@ public sealed partial class MainWindow : Window
         Shortcut(VirtualKey.Y, engine.Redo, VirtualKeyModifiers.Control);
         Shortcut(VirtualKey.Z, engine.Redo, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift);
         Shortcut(VirtualKey.Escape, () => Select(null));
+        Shortcut(VirtualKey.E, () => TrimSelected(Trim.Roll));
+        // `,` and `.`, one frame at a time.
+        Shortcut((VirtualKey)188, () => TrimSelected(Trim.Slip, -1), VirtualKeyModifiers.Menu);
+        Shortcut((VirtualKey)190, () => TrimSelected(Trim.Slip, 1), VirtualKeyModifiers.Menu);
+        Shortcut((VirtualKey)188, () => TrimSelected(Trim.Slide, -1), VirtualKeyModifiers.Menu | VirtualKeyModifiers.Shift);
+        Shortcut((VirtualKey)190, () => TrimSelected(Trim.Slide, 1), VirtualKeyModifiers.Menu | VirtualKeyModifiers.Shift);
         Shortcut(VirtualKey.S, () => Save(), VirtualKeyModifiers.Control);
         Shortcut(VirtualKey.S, () => Save(anew: true), VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift);
         AppWindow.Closing += (_, args) =>
@@ -198,14 +213,14 @@ public sealed partial class MainWindow : Window
         Root.KeyboardAccelerators.Add(accelerator);
     }
 
-    private void TrimSelected(Trim how)
+    private void TrimSelected(Trim how, double frames = 0)
     {
         if (selected is null)
         {
             Note.Text = "Select a clip first.";
             return;
         }
-        engine.TrimClip(selected, how);
+        engine.TrimClip(selected, how, frames);
     }
 
     private void Select(string? id)
@@ -220,15 +235,15 @@ public sealed partial class MainWindow : Window
     private void DrawTimeline()
     {
         Timeline.Children.Clear();
-        Timeline.Height = Ruler + clips.Length * Lane;
+        Timeline.Height = Ruler + (clips.Length == 0 ? 0 : clips.Max(c => c.Lane) + 1) * Lane;
         if (duration <= 0)
         {
             return;
         }
         var scale = Timeline.ActualWidth / duration;
-        for (var i = 0; i < clips.Length; i++)
+        // The lowest layer first, so that what is above is drawn over it.
+        foreach (var clip in clips.Reverse())
         {
-            var clip = clips[i];
             var chosen = clip.Id == selected;
             var bar = new Border
             {
@@ -242,7 +257,7 @@ public sealed partial class MainWindow : Window
                 Tag = clip,
             };
             Place(bar, clip.Start, clip.End);
-            Canvas.SetTop(bar, Ruler + i * Lane + 2);
+            Canvas.SetTop(bar, Ruler + clip.Lane * Lane + 2);
             Timeline.Children.Add(bar);
         }
         playhead.Height = Timeline.Height;
@@ -263,13 +278,15 @@ public sealed partial class MainWindow : Window
     private Clip? ClipAt(Windows.Foundation.Point at)
     {
         var lane = (int)Math.Floor((at.Y - Ruler) / Lane);
-        if (at.Y < Ruler || lane >= clips.Length)
+        var scale = Timeline.ActualWidth / duration;
+        bool Under(Clip c) =>
+            c.Lane == lane && at.X >= c.Start * scale && at.X <= Math.Max(c.End * scale, c.Start * scale + 2);
+        if (at.Y < Ruler)
         {
             return null;
         }
-        var scale = Timeline.ActualWidth / duration;
-        var clip = clips[lane];
-        return at.X >= clip.Start * scale && at.X <= Math.Max(clip.End * scale, clip.Start * scale + 2) ? clip : null;
+        // Where two overlap, the selected one, so that it can still be taken hold of.
+        return clips.FirstOrDefault(c => c.Id == selected && Under(c)) ?? clips.FirstOrDefault(Under);
     }
 
     private void TimelinePressed(object sender, PointerRoutedEventArgs e)
@@ -287,19 +304,34 @@ public sealed partial class MainWindow : Window
             engine.Seek(TimeAt(point.Position.X));
             return;
         }
-        if (!clip.Trims)
+        if (!clip.Trims || !Timeline.CapturePointer(e.Pointer))
         {
             return;
         }
         var scale = Timeline.ActualWidth / duration;
         // On a narrow clip each handle takes at most a third, so that both stay in reach.
         var grip = Math.Min(Grip, (clip.End - clip.Start) * scale / 3);
-        var left = point.Position.X - clip.Start * scale <= grip;
-        if ((left || clip.End * scale - point.Position.X <= grip) && Timeline.CapturePointer(e.Pointer))
-        {
-            var bar = Timeline.Children.OfType<Border>().First(b => ((Clip)b.Tag).Id == clip.Id);
-            dragged = (clip, left, left ? clip.Start : clip.End, bar);
-        }
+        var part = point.Position.X - clip.Start * scale <= grip ? Part.Left
+            : clip.End * scale - point.Position.X <= grip ? Part.Right
+            : Part.Body;
+        var bar = Timeline.Children.OfType<Border>().First(b => ((Clip)b.Tag).Id == clip.Id);
+        dragged = (clip, part, part == Part.Right ? clip.End : clip.Start, point.Position.X, bar);
+    }
+
+    /// <summary>Where `time` snaps: to the playhead, a keyframe or another clip's edge if one is near, else to a
+    /// whole frame.</summary>
+    private (double Time, double Off, bool Hit) Snapped(double time, Clip dragging)
+    {
+        var scale = Timeline.ActualWidth / duration;
+        var targets = clips.Where(c => c.Id != dragging.Id && c.Trims)
+            .SelectMany(c => new[] { c.Start, c.End })
+            .Concat(clips.SelectMany(c => c.Keys))
+            .Append(engine.Status().Time);
+        var near = targets.Select(t => (Time: t, Off: Math.Abs(t - time) * scale))
+            .Where(t => t.Off <= Snap)
+            .OrderBy(t => t.Off)
+            .ToArray();
+        return near.Length > 0 ? (near[0].Time, near[0].Off, true) : (Math.Round(time * 30) / 30, 0, false);
     }
 
     private void TimelineMoved(object sender, PointerRoutedEventArgs e)
@@ -309,15 +341,52 @@ public sealed partial class MainWindow : Window
         {
             return;
         }
-        if (dragged is var (clip, left, _, bar))
+        if (dragged is var (clip, part, _, from, bar))
         {
-            // The engine holds the edge to the same limits when it is dropped.
+            var moved = point.Position.X - from;
+            // A click that trembles is not a drag.
+            if (Math.Abs(moved) <= 2)
+            {
+                moved = 0;
+            }
+            var by = moved / Timeline.ActualWidth * duration;
+            // Alt drags freely.
+            var free = e.KeyModifiers.HasFlag(VirtualKeyModifiers.Menu);
+            // The engine holds everything to the same limits when it is dropped.
             const double shortest = 0.04;
-            var time = left
-                ? Math.Max(clip.Low, Math.Min(TimeAt(point.Position.X), clip.End - shortest))
-                : Math.Min(clip.High, Math.Max(TimeAt(point.Position.X), clip.Start + shortest));
-            Place(bar, left ? time : clip.Start, left ? clip.End : time);
-            dragged = (clip, left, time, bar);
+            double time;
+            if (moved == 0)
+            {
+                time = part == Part.Right ? clip.End : clip.Start;
+                Place(bar, clip.Start, clip.End);
+            }
+            else if (part == Part.Body)
+            {
+                var length = clip.End - clip.Start;
+                time = clip.Start + by;
+                if (!free)
+                {
+                    var start = Snapped(time, clip);
+                    var end = Snapped(time + length, clip);
+                    time = end.Hit && (!start.Hit || end.Off < start.Off) ? end.Time - length : start.Time;
+                }
+                var others = clips.Where(c => c.Lane == clip.Lane && c.Id != clip.Id && c.Trims).ToArray();
+                var low = others.Where(c => c.End <= clip.Start + 0.001).Select(c => c.End).Append(0).Max();
+                var high = others.Where(c => c.Start >= clip.End - 0.001).Select(c => c.Start).Append(duration).Min();
+                time = Math.Max(low, Math.Min(time, high - length));
+                Place(bar, time, time + length);
+            }
+            else
+            {
+                var left = part == Part.Left;
+                time = (left ? clip.Start : clip.End) + by;
+                time = free ? time : Snapped(time, clip).Time;
+                time = left
+                    ? Math.Max(clip.Low, Math.Min(time, clip.End - shortest))
+                    : Math.Min(clip.High, Math.Max(time, clip.Start + shortest));
+                Place(bar, left ? time : clip.Start, left ? clip.End : time);
+            }
+            dragged = (clip, part, time, from, bar);
         }
         else if (Timeline.PointerCaptures?.Count > 0)
         {
@@ -328,12 +397,13 @@ public sealed partial class MainWindow : Window
 
     private void TimelineReleased(object sender, PointerRoutedEventArgs e)
     {
-        if (dragged is var (clip, left, time, _))
+        if (dragged is var (clip, part, time, _, _))
         {
             dragged = null;
-            if (time != (left ? clip.Start : clip.End))
+            if (time != (part == Part.Right ? clip.End : clip.Start))
             {
-                engine.TrimClip(clip.Id, left ? Trim.DragStart : Trim.DragEnd, time);
+                var how = part == Part.Left ? Trim.DragStart : part == Part.Right ? Trim.DragEnd : Trim.Move;
+                engine.TrimClip(clip.Id, how, time);
             }
         }
         Timeline.ReleasePointerCaptures();

@@ -55,8 +55,8 @@ pub(crate) struct Shared {
     /// The newest frame as premultiplied BGRA, which is what a WinUI bitmap holds.
     pub pixels: Vec<u8>,
     pub message: String,
-    /// One line per clip, top layer first, with tabs between: id, start, end, how far each edge can be dragged,
-    /// 1 if it can be trimmed (else 0), and name.
+    /// One line per clip, top layer first, with tabs between: id, lane from the top, start, end, how far each edge
+    /// can be dragged, 1 if it can be trimmed (else 0), keyframe times with commas between, and name.
     pub clips: String,
 }
 
@@ -166,8 +166,9 @@ pub unsafe extern "C" fn mx_engine_seek(engine: *const Engine, time: f64) {
 }
 
 /// Trims the clip of layer `id`. `how`: 0 start to the playhead, 1 end to the playhead, 2 and 3 the same but
-/// closing the gap (video and sound), 4 start to `time`, 5 end to `time` (a dragged edge). `time` is in seconds
-/// and is used by 4 and 5 only.
+/// closing the gap (video only), 4 start to `time`, 5 end to `time` (a dragged edge), 6 move to start at `time`,
+/// 7 roll the cut to the playhead, 8 slip and 9 slide by `time` frames (negative is earlier). Times are in
+/// seconds; 0 to 3 and 7 take none.
 ///
 /// # Safety
 /// `engine` must come from `mx_engine_new`; `id` must be a NUL-terminated UTF-8 string or null.
@@ -372,7 +373,7 @@ mod tests {
         let opened = wait(engine, "opened", |s| s.busy == 0 && s.frame > 0);
         assert_eq!((opened.playing, opened.has_file), (0, 0));
         assert!(message(engine).starts_with("Preparing"), "{}", message(engine));
-        assert_eq!(clips(engine), "v0\t0.000\t4.000\t0.000\t4.000\t1\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t0.000\t4.000\t0.000\t4.000\t1\t\tv0\n");
         wait(engine, "proxy", |_| message(engine) == "Preview ready.");
         unsafe { mx_engine_play_pause(engine) };
         wait(engine, "playing", |s| s.playing == 1 && s.time > 0.2);
@@ -383,17 +384,17 @@ mod tests {
         // `[` at the playhead, then a dragged right edge.
         unsafe { mx_engine_trim(engine, v0.as_ptr(), 0, 0.0) };
         wait(engine, "trim", |s| s.revision == before.revision + 1 && s.frame > before.frame);
-        assert_eq!(clips(engine), "v0\t1.000\t4.000\t0.000\t4.000\t1\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t1.000\t4.000\t0.000\t4.000\t1\t\tv0\n");
         unsafe { mx_engine_trim(engine, v0.as_ptr(), 5, 3.0) };
         wait(engine, "drag", |s| s.revision == before.revision + 2);
-        assert_eq!(clips(engine), "v0\t1.000\t3.000\t0.000\t4.000\t1\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t1.000\t3.000\t0.000\t4.000\t1\t\tv0\n");
         unsafe { mx_engine_undo(engine) };
         unsafe { mx_engine_undo(engine) };
         wait(engine, "undo", |s| s.revision == before.revision + 4);
-        assert_eq!(clips(engine), "v0\t0.000\t4.000\t0.000\t4.000\t1\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t0.000\t4.000\t0.000\t4.000\t1\t\tv0\n");
         unsafe { mx_engine_redo(engine) };
         wait(engine, "redo", |s| s.revision == before.revision + 5);
-        assert_eq!(clips(engine), "v0\t1.000\t4.000\t0.000\t4.000\t1\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t1.000\t4.000\t0.000\t4.000\t1\t\tv0\n");
         // What cannot be done is said, and changes nothing.
         unsafe { mx_engine_redo(engine) };
         unsafe { mx_engine_redo(engine) };
@@ -405,7 +406,7 @@ mod tests {
         let saved = wait(engine, "save", |s| s.saves == 1 && s.unsaved == 0 && s.has_file == 1);
         unsafe { mx_engine_open(engine, name.as_ptr()) };
         wait(engine, "reopened", |s| s.busy == 0 && s.revision == saved.revision + 1);
-        assert_eq!(clips(engine), "v0\t1.000\t3.000\t0.000\t4.000\t1\tv0\n");
+        assert_eq!(clips(engine), "v0\t0\t1.000\t3.000\t0.000\t4.000\t1\t\tv0\n");
         unsafe { mx_engine_free(engine) };
         std::fs::remove_dir_all(folder).unwrap();
     }
@@ -469,7 +470,7 @@ mod tests {
         unsafe { mx_engine_open(engine, name(&other).as_ptr()) };
         wait(engine, "reopened", |s| s.busy == 0 && s.revision == 7);
         assert_eq!(clips(engine), before);
-        assert_eq!(before, "a\t0.000\t2.000\t0.000\t10.000\t1\ta\n");
+        assert_eq!(before, "a\t0\t0.000\t2.000\t0.000\t10.000\t1\t\ta\n");
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 3, "no temporary file is left");
         unsafe { mx_engine_free(engine) };
         std::fs::remove_dir_all(folder).unwrap();

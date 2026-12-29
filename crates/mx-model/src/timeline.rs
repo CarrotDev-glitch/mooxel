@@ -16,20 +16,33 @@ pub struct Row {
     pub end: f64,
 }
 
-/// What to do to a clip. The times are the playhead's, or where an edge was dropped.
+/// Clips closer than this are neighbours at a cut.
+const MEETS: f64 = 0.06;
+/// The shortest that roll and slide leave a clip.
+const LEFT: f64 = 0.1;
+
+/// What to do to a clip. The times are the playhead's, or where something was dropped.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Trim {
     /// `[`
     Start(f64),
     /// `]`
     End(f64),
-    /// Q: a video or sound clip also closes the gap on its track. Others do as `[`.
+    /// Q: a video clip also closes the gap on its track. Others do as `[`.
     RippleStart(f64),
     /// W
     RippleEnd(f64),
     /// The left edge was dragged: held back by the clip before it and, for a video that does not loop, by its file.
     DragStart(f64),
     DragEnd(f64),
+    /// The clip was dragged to start here. It takes its footage along but not its keyframes.
+    Move(f64),
+    /// Move the cut with the next clip, or else the one before, to here. The two together keep their length.
+    Roll(f64),
+    /// Show footage this many timeline seconds later, without moving the clip.
+    Slip(f64),
+    /// Move the clip this many seconds, its neighbours giving and taking up the room.
+    Slide(f64),
 }
 
 pub(crate) fn px(v: &Value) -> Option<f64> {
@@ -93,7 +106,7 @@ impl Project {
     }
 
     /// Clips split from one another share a track.
-    fn track(&self, id: &LayerId) -> String {
+    pub fn track(&self, id: &LayerId) -> String {
         let split_from = self.data_attr(id, "segOf").ok().flatten().filter(|s| !s.is_empty());
         split_from.unwrap_or_else(|| id.0.clone())
     }
@@ -131,32 +144,63 @@ impl Project {
         Some(limit)
     }
 
-    /// The command that does `trim`, or `None` if it would change nothing. `source` is the length of the clip's
-    /// file, where known.
-    pub fn trim(&self, id: &LayerId, trim: Trim, source: Option<f64>) -> Result<Option<Command>, Error> {
+    /// Spare footage before and after a clip, in timeline seconds. Without a file it is endless.
+    fn spare(&self, id: &LayerId, source: Option<f64>) -> (f64, f64) {
+        let Some(data) = self.av_data(id) else {
+            return (f64::INFINITY, f64::INFINITY);
+        };
+        let speed = setting(data, "vSpeed").filter(|s| *s != 0.0).unwrap_or(1.0);
+        let trim_in = setting(data, "vIn").unwrap_or(0.0);
+        let trim_out = setting(data, "vOut").filter(|b| *b > trim_in).or(source);
+        let after = source.zip(trim_out).map_or(f64::INFINITY, |(d, out)| (d - out).max(0.0) / speed);
+        (trim_in / speed, after)
+    }
+
+    /// The command that does `trim`, or `None` if it would change nothing. `source` gives the length of a
+    /// layer's file, where known.
+    pub fn trim(&self, id: &LayerId, trim: Trim, source: &dyn Fn(&LayerId) -> Option<f64>) -> Result<Option<Command>, Error> {
         const OUTSIDE: Error = Error::Invalid("Move the playhead inside the clip.");
         let row = *self
             .rows()
             .get(id)
             .ok_or(Error::Invalid("This layer has no clip on the timeline."))?;
-        let limit = self.drag_limits(id, source).unwrap_or(row);
+        let limit = self.drag_limits(id, source(id)).unwrap_or(row);
         let next = self
             .beside(id)
             .iter()
             .filter(|(_, o)| o.start >= row.end - EPS)
             .fold(self.length(), |end, (_, o)| end.min(o.start));
-        let range = |start: f64, end: f64| {
-            (start != row.start || end != row.end).then(|| {
+        let resize = |id: &LayerId, was: Row, start: f64, end: f64| {
+            (start != was.start || end != was.end).then(|| {
                 Command::Edit(Edit::ClipRange {
                     id: id.clone(),
                     start,
                     end,
-                    source,
+                    source: source(id),
                 })
             })
         };
-        let shift = |id: &LayerId, by: f64| Command::Edit(Edit::ClipShift { id: id.clone(), by });
-        let ripple = self.av_data(id).is_some();
+        let range = |start: f64, end: f64| resize(id, row, start, end);
+        let shift = |id: &LayerId, by: f64, keys: bool| Command::Edit(Edit::ClipShift { id: id.clone(), by, keys });
+        // In a ripple, keyframes of video and sound go with their clip; others stay at the times they were set.
+        let ripple_shift = |id: &LayerId, by: f64| shift(id, by, self.av_data(id).is_some());
+        let video = self
+            .layer(id)
+            .and_then(|l| l.extra.get("media"))
+            .is_some_and(|m| m["kind"] == "video");
+        let beside = self.beside(id);
+        let before = beside.iter().find(|(_, o)| (o.end - row.start).abs() < MEETS);
+        let after = beside.iter().find(|(_, o)| (o.start - row.end).abs() < MEETS);
+        // Past its trimmed end a looping clip would start over instead of showing what follows.
+        let unloop = |id: &LayerId| {
+            self.av_data(id).map(|_| {
+                Command::Edit(Edit::MediaData {
+                    id: id.clone(),
+                    key: "vLoop".into(),
+                    value: Some("0".into()),
+                })
+            })
+        };
         Ok(match trim {
             Trim::Start(t) if t < row.end - SHORTEST => range(t.max(0.0), row.end),
             Trim::End(t) if t > row.start + SHORTEST => range(row.start, t.min(next).max(row.start + SHORTEST)),
@@ -164,21 +208,100 @@ impl Project {
             Trim::DragStart(t) => range(t.max(limit.start).min(row.end - SHORTEST).max(0.0), row.end),
             Trim::DragEnd(t) => range(row.start, t.min(limit.end).max(row.start + SHORTEST)),
             Trim::RippleStart(t) | Trim::RippleEnd(t) if !(t > row.start + SHORTEST && t < row.end - SHORTEST) => return Err(OUTSIDE),
-            Trim::RippleStart(t) if !ripple => range(t, row.end),
-            Trim::RippleEnd(t) if !ripple => range(row.start, t),
+            Trim::RippleStart(t) if !video => range(t, row.end),
+            Trim::RippleEnd(t) if !video => range(row.start, t),
             Trim::RippleStart(t) => {
                 let by = row.start - t;
                 let mut all: Vec<Command> = range(t, row.end).into_iter().collect();
-                all.push(shift(id, by));
-                let later = self.beside(id).into_iter().filter(|(_, o)| o.start >= t - EPS);
-                all.extend(later.map(|(other, _)| shift(&other, by)));
+                all.push(ripple_shift(id, by));
+                let later = beside.iter().filter(|(_, o)| o.start >= t - EPS);
+                all.extend(later.map(|(other, _)| ripple_shift(other, by)));
                 Some(Command::Batch(all))
             }
             Trim::RippleEnd(t) => {
                 let by = t - row.end;
                 let mut all: Vec<Command> = range(row.start, t).into_iter().collect();
-                let later = self.beside(id).into_iter().filter(|(_, o)| o.start >= row.end - 2.0 * EPS);
-                all.extend(later.map(|(other, _)| shift(&other, by)));
+                let later = beside.iter().filter(|(_, o)| o.start >= row.end - 2.0 * EPS);
+                all.extend(later.map(|(other, _)| ripple_shift(other, by)));
+                Some(Command::Batch(all))
+            }
+            Trim::Move(t) => {
+                let length = row.end - row.start;
+                let low = beside
+                    .iter()
+                    .filter(|(_, o)| o.end <= row.start + EPS)
+                    .fold(0.0, |low: f64, (_, o)| low.max(o.end));
+                let by = t.min(next - length).max(low) - row.start;
+                (by.abs() > 1e-4).then(|| shift(id, by, false))
+            }
+            Trim::Roll(t) => {
+                let ((a, ra), (b, rb)) = match (after, before) {
+                    (Some((other, r)), _) => ((id, row), (other, *r)),
+                    (None, Some((other, r))) => ((other, *r), (id, row)),
+                    (None, None) => return Err(Error::Invalid("Roll needs a neighbouring clip with no gap.")),
+                };
+                let cut = ra.end;
+                let low = (ra.start + LEFT).max(cut - self.spare(b, source(b)).0);
+                let high = (rb.end - LEFT).min(cut + self.spare(a, source(a)).1);
+                let to = t.min(high).max(low);
+                if (to - cut).abs() < 1e-3 {
+                    return Err(Error::Invalid("Move the playhead away from the cut to roll it."));
+                }
+                let mut all: Vec<Command> = unloop(a).filter(|_| to > cut).into_iter().collect();
+                all.extend(resize(a, ra, ra.start, to));
+                all.extend(resize(b, rb, to, rb.end));
+                Some(Command::Batch(all))
+            }
+            Trim::Slip(by) => {
+                let data = self.av_data(id).ok_or(Error::Invalid("Select a video or sound clip to slip."))?;
+                let speed = setting(data, "vSpeed").filter(|s| *s != 0.0).unwrap_or(1.0);
+                let file = source(id).filter(|d| d.is_finite() && *d > 0.0);
+                let trim_in = setting(data, "vIn").unwrap_or(0.0);
+                let trim_out = setting(data, "vOut")
+                    .filter(|b| *b > trim_in)
+                    .or(file)
+                    .unwrap_or(trim_in + (row.end - row.start) * speed);
+                let room = file.map_or(f64::INFINITY, |d| d - trim_out);
+                let by = (by * speed).min(room).max(-trim_in);
+                if by.abs() < 1e-6 {
+                    return Err(Error::Invalid("No more footage to slip."));
+                }
+                Some(Command::Edit(Edit::ClipSlip {
+                    id: id.clone(),
+                    trim_in: trim_in + by,
+                    trim_out: trim_out + by,
+                }))
+            }
+            Trim::Slide(by) => {
+                if before.is_none() && after.is_none() {
+                    return Err(Error::Invalid("Slide needs a neighbouring clip with no gap."));
+                }
+                let mut by = by;
+                if let Some((other, r)) = before {
+                    by = by.min(self.spare(other, source(other)).1).max(-(r.end - r.start - LEFT));
+                }
+                if let Some((other, r)) = after {
+                    by = by.min(r.end - r.start - LEFT).max(-self.spare(other, source(other)).0);
+                }
+                // A side with nothing next to it is held by the timeline and by any clip further off.
+                if before.is_none() {
+                    by = by.max(limit.start.min(row.start) - row.start);
+                }
+                if after.is_none() {
+                    by = by.min(next - row.end);
+                }
+                if by.abs() < 1e-6 {
+                    return Err(Error::Invalid("Slide limit reached."));
+                }
+                let mut all = Vec::new();
+                if let Some((other, r)) = before {
+                    all.extend(unloop(other).filter(|_| by > 0.0));
+                    all.extend(resize(other, *r, r.start, r.end + by));
+                }
+                if let Some((other, r)) = after {
+                    all.extend(resize(other, *r, r.start + by, r.end));
+                }
+                all.push(shift(id, by, true));
                 Some(Command::Batch(all))
             }
         })
@@ -240,7 +363,7 @@ mod tests {
     }
 
     fn run(s: &mut Session, layer: &str, trim: Trim) {
-        if let Some(command) = s.project().trim(&id(layer), trim, Some(20.0)).unwrap() {
+        if let Some(command) = s.project().trim(&id(layer), trim, &|_| Some(20.0)).unwrap() {
             s.execute(command).unwrap();
         }
     }
@@ -338,9 +461,103 @@ mod tests {
     fn a_playhead_outside_the_clip_is_refused_and_no_change_is_not_an_edit() {
         let s = project(&[("v", 2.0, 8.0, None, None)]);
         let p = s.project();
-        assert!(p.trim(&id("v"), Trim::RippleStart(1.0), None).is_err());
-        assert!(p.trim(&id("v"), Trim::End(2.0), None).is_err());
-        assert_eq!(p.trim(&id("v"), Trim::Start(2.0), None), Ok(None));
-        assert!(p.trim(&id("none"), Trim::Start(3.0), None).is_err());
+        assert!(p.trim(&id("v"), Trim::RippleStart(1.0), &|_| None).is_err());
+        assert!(p.trim(&id("v"), Trim::End(2.0), &|_| None).is_err());
+        assert_eq!(p.trim(&id("v"), Trim::Start(2.0), &|_| None), Ok(None));
+        assert!(p.trim(&id("none"), Trim::Start(3.0), &|_| None).is_err());
+    }
+
+    fn why(s: &Session, layer: &str, trim: Trim) -> Error {
+        s.project().trim(&id(layer), trim, &|_| Some(20.0)).unwrap_err()
+    }
+
+    /// Two video clips that meet at 5 s, the first with its footage from 0 and the second from 8.
+    fn cut() -> Session {
+        project(&[
+            ("a", 1.0, 5.0, Some(json!({"vOut": "4"})), None),
+            ("b", 5.0, 9.0, Some(json!({"vIn": "8", "vOut": "12"})), Some("a")),
+        ])
+    }
+
+    #[test]
+    fn a_moved_clip_takes_its_footage_and_stops_at_its_neighbours() {
+        let mut s = project(&[
+            ("a", 0.0, 2.0, None, None),
+            ("v", 3.0, 5.0, Some(json!({})), Some("a")),
+            ("c", 8.0, 9.0, None, Some("a")),
+        ]);
+        run(&mut s, "v", Trim::Move(7.0));
+        assert_eq!((row(&s, "v"), number(&s, "v", "vAnchor")), ((6.0, 8.0), 6.0));
+        assert_eq!(key_time(&s, "v"), 5.0);
+        run(&mut s, "v", Trim::Move(0.0));
+        assert_eq!(row(&s, "v"), (2.0, 4.0));
+        s.undo().unwrap();
+        s.undo().unwrap();
+        assert_eq!(row(&s, "v"), (3.0, 5.0));
+    }
+
+    #[test]
+    fn rolling_moves_the_cut_as_far_as_the_footage_goes() {
+        let mut s = cut();
+        let before = s.project().clone();
+        run(&mut s, "a", Trim::Roll(6.0));
+        assert_eq!((row(&s, "a"), row(&s, "b")), ((1.0, 6.0), (6.0, 9.0)));
+        assert_eq!((number(&s, "a", "vOut"), number(&s, "b", "vIn")), (5.0, 9.0));
+        assert_eq!(s.project().av_data(&id("a")).unwrap()["vLoop"], "0");
+        s.undo().unwrap();
+        assert_eq!(s.project(), &before);
+        // Selected from the other side it is the same cut, and it stops a tenth of a second short.
+        run(&mut s, "b", Trim::Roll(0.0));
+        assert_eq!((row(&s, "a"), row(&s, "b")), ((1.0, 1.1), (1.1, 9.0)));
+        assert!(matches!(why(&s, "b", Trim::Roll(1.1)), Error::Invalid(_)));
+    }
+
+    #[test]
+    fn slipping_changes_the_footage_and_not_the_clip() {
+        let data = json!({"vIn": "1", "vOut": "18", "vSpeed": "2"});
+        let mut s = project(&[("v", 2.0, 6.0, Some(data), None)]);
+        run(&mut s, "v", Trim::Slip(1.0));
+        assert_eq!(
+            (row(&s, "v"), number(&s, "v", "vIn"), number(&s, "v", "vOut")),
+            ((2.0, 6.0), 3.0, 20.0)
+        );
+        assert_eq!(why(&s, "v", Trim::Slip(1.0)), Error::Invalid("No more footage to slip."));
+        run(&mut s, "v", Trim::Slip(-9.0));
+        assert_eq!((number(&s, "v", "vIn"), number(&s, "v", "vOut")), (0.0, 17.0));
+    }
+
+    #[test]
+    fn sliding_keeps_the_clip_length_and_the_total() {
+        let mut s = project(&[
+            ("a", 0.0, 3.0, Some(json!({"vOut": "3"})), None),
+            ("v", 3.0, 5.0, Some(json!({})), Some("a")),
+            ("c", 5.0, 9.0, Some(json!({"vIn": "1", "vOut": "5"})), Some("a")),
+        ]);
+        run(&mut s, "v", Trim::Slide(0.5));
+        assert_eq!((row(&s, "a"), row(&s, "v"), row(&s, "c")), ((0.0, 3.5), (3.5, 5.5), (5.5, 9.0)));
+        assert_eq!((key_time(&s, "v"), number(&s, "c", "vIn")), (5.5, 1.5));
+        // The last clip has only 1.5 s of footage before its start.
+        run(&mut s, "v", Trim::Slide(-9.0));
+        assert_eq!((row(&s, "v"), row(&s, "c")), ((2.0, 4.0), (4.0, 9.0)));
+    }
+
+    #[test]
+    fn a_sound_clip_leaves_the_gap() {
+        let mut s = project(&[("v", 1.0, 5.0, Some(json!({})), None)]);
+        let Some(media) = s.project().layer(&id("v")).unwrap().extra.get("media").cloned() else {
+            unreachable!()
+        };
+        let mut media = media;
+        media["kind"] = json!("audio");
+        let set = Command::SetField {
+            id: id("v"),
+            field: "media".into(),
+            value: Some(media),
+        };
+        let mut p = s.project().clone();
+        set.apply(&mut p).unwrap();
+        s = Session::new(p);
+        run(&mut s, "v", Trim::RippleStart(2.0));
+        assert_eq!(row(&s, "v"), (2.0, 5.0));
     }
 }

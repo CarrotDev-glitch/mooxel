@@ -1,3 +1,18 @@
+# Latest: move, snapping, roll, slip, slide (29 December 2026)
+- Added (`phase4-tools.patch`, applies after `phase4-save.patch`): drag a clip to move it; drags snap within 7 px
+  to the playhead, keyframes and clip edges, else to whole frames (Alt drags freely). E rolls the cut to the
+  playhead; Alt+`,` `.` slips and Alt+Shift+`,` `.` slides by one frame. Split clips share a lane.
+- Fixed: Q and W closed the gap for sound clips too; the HTML editor does so for video only.
+- As in the HTML editor, a dragged clip takes its footage but not its keyframes.
+- Not ported: split (so roll and slide only work on projects that already hold split clips), moving a clip to
+  another track, multi-select and box select, marks, grid, transitions at a cut (roll and slide look only for
+  clips that meet, not overlapping transition pairs), 10-frame slip and slide.
+- Checked on Linux: fmt, clippy, tests, `EngineCheck`, the window's C# against stand-in types.
+  **Not run: Windows build, WinUI app.**
+- Next: split, then marks and autosave. Better after the owner has run the app.
+
+---
+
 # Latest: saving (29 December 2026)
 - Added (`phase4-save.patch`, applies after `phase4-trim.patch`): Save button, Ctrl+S, Ctrl+Shift+S (save as), an
   "unsaved changes" title, and a question before Open or closing the window would lose edits.

@@ -165,7 +165,21 @@ fn open(path: PathBuf, shared: &Mutex<Shared>) -> Result<Open, String> {
 fn timeline(open: &Open) -> String {
     let project = open.session.project();
     let rows = project.rows();
+    // Clips split from one another share a lane.
+    let mut lanes: Vec<String> = Vec::new();
     let line = |layer: &mx_model::Layer| {
+        let track = project.track(&layer.id);
+        let lane = lanes.iter().position(|t| *t == track).unwrap_or_else(|| {
+            lanes.push(track);
+            lanes.len() - 1
+        });
+        let times = layer
+            .keys
+            .iter()
+            .flatten()
+            .flat_map(|(_, keys)| keys)
+            .filter_map(|k| k.time.as_f64());
+        let keys = times.map(|t| format!("{t:.3}")).collect::<Vec<_>>().join(",");
         let row = rows.get(&layer.id);
         let (start, end) = row.map_or((0.0, open.duration), |r| (r.start, r.end));
         let limit = project.drag_limits(&layer.id, open.media.duration(&layer.id));
@@ -173,7 +187,7 @@ fn timeline(open: &Open) -> String {
         let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
         let (id, name) = (clean(&layer.id.0), clean(layer.name.as_deref().unwrap_or(&layer.id.0)));
         let trims = u8::from(row.is_some());
-        format!("{id}\t{start:.3}\t{end:.3}\t{low:.3}\t{high:.3}\t{trims}\t{name}\n")
+        format!("{id}\t{lane}\t{start:.3}\t{end:.3}\t{low:.3}\t{high:.3}\t{trims}\t{keys}\t{name}\n")
     };
     project.layers.iter().rev().map(line).collect()
 }
@@ -198,9 +212,13 @@ fn trim(open: &mut Open, id: &LayerId, how: u32, time: f64) -> Result<bool, Erro
         3 => Trim::RippleEnd(playhead),
         4 => Trim::DragStart(time),
         5 => Trim::DragEnd(time),
+        6 => Trim::Move(time),
+        7 => Trim::Roll(playhead),
+        8 => Trim::Slip(time / FPS),
+        9 => Trim::Slide(time / FPS),
         _ => return Err(Error::Invalid("Unknown kind of trim.")),
     };
-    let Some(command) = open.session.project().trim(id, trim, open.media.duration(id))? else {
+    let Some(command) = open.session.project().trim(id, trim, &|layer| open.media.duration(layer))? else {
         return Ok(false);
     };
     open.session.execute(command)?;
