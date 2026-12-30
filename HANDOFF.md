@@ -1,3 +1,22 @@
+# Next session: build the inspector (handoff, 30 December 2026)
+
+**State.** `phase4-split` on GitHub was at `7f6920d` (transitions) on 30 December. On top of it are commits for
+grid and track moves, overlapping transitions, and this note, handed over as patches. Check GitHub
+first: GitHub wins. No patches need applying to `repo/` in the package.
+
+**Not verified.** The WinUI code of those commits was never compiled or run, and CI has not seen them. The owner
+builds with `cargo build --release -p mx-engine`, then `dotnet run -c Release` in `ui/Mooxel`. Ask for that result
+first and fix what fails. Phase 3 is not signed off.
+
+**Task: inspector** (plan, Phase 4): appearance, gradients, per-corner radii, shadow, glow.
+- Source of behaviour: `kit/tests/golden/app-original.html`. Read the inspector code there before writing.
+- Still open after it: colour panel, gizmo (then grid snap, rulers, guides).
+- Pattern to follow: an `Edit` in `mx-model` (undoable, refuses locked layers), an op in `mx-engine`, then `ui/`.
+- Check: `cargo test -p mx-model -p mx-engine` (needs ffprobe), clippy, `ui/EngineCheck` (needs .NET 10).
+- Never regenerate, edit or re-save anything under `tests/golden/frames/`.
+
+---
+
 # Latest: transitions overlap both clips, as in the HTML editor (29 December 2026)
 
 - `Project::transition` (`mx-model/src/transitions.rs`) follows `addTransition`, `trPlan`, `trUnwind` and the black
