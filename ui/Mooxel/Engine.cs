@@ -69,6 +69,7 @@ public enum TimelineOp : uint
     Volume,
     TransitionIn,
     TransitionOut,
+    Track,
 }
 
 /// <summary>The Rust engine (mx_engine). Playback runs on its own thread, so no call here waits for it.</summary>

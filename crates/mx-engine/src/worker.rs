@@ -314,6 +314,10 @@ fn timeline_edit(open: &mut Open, ids: String, how: u32, a: f64, b: f64) -> Resu
                 length: b.clamp(0.1, 3.0),
             }
         }
+        10 => Edit::MoveToLane {
+            id: first()?,
+            onto: ids_of(&ids).into_iter().nth(1),
+        },
         _ => return Err(Error::Invalid("Unknown timeline operation.")),
     };
     open.session.execute(Change::Edit(edit))?;

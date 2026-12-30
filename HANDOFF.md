@@ -1,3 +1,14 @@
+# Latest: grid, track moves, roll and slide over transitions, audio track locks (29 December 2026)
+
+- Grid: a 12 by 6 guide over the picture. No snap to it, since nothing can be dragged on the picture yet.
+- Drag a clip up or down to change track, or below the last lane for its own. One clip; video or sound onto its own kind.
+- Roll and slide find clips overlapping in a transition; roll keeps the overlap (the HTML editor removes it).
+- Audio track lock is the lock on the track's root layer. `p1.mtrk` is motion tracking, so older notes were wrong.
+- Checked on Linux: model and engine tests, clippy, EngineCheck. WinUI code NOT compiled or run.
+- Parity gap: adding a transition does not overlap the two clips as `addTransition` and `trPlan` in the HTML do.
+
+---
+
 # Latest: transitions on the timeline (29 December 2026)
 
 - Added: `Edit::Transition`, timeline ops 8 and 9, a Transitions strip (click applies to the selected clip, drag

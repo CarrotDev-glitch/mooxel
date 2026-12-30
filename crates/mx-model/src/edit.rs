@@ -48,6 +48,11 @@ pub enum Edit {
         key: String,
         value: Option<String>,
     },
+    /// Put a clip on the track of `onto`, or on a track of its own.
+    MoveToLane {
+        id: LayerId,
+        onto: Option<LayerId>,
+    },
     /// The transition at the start of a clip, or at its end with `out`. `None` removes it.
     Transition {
         id: LayerId,
@@ -519,6 +524,10 @@ impl Edit {
                 }
             }
             Edit::MediaData { id, key, value } => media_writes(p, id, key, value.clone())?,
+            Edit::MoveToLane { id, onto } => {
+                crate::clips::move_to_lane(p, undo, id, onto.as_ref())?;
+                Vec::new()
+            }
             Edit::Transition { id, out, name, length } => {
                 if headers::panel_flag(p, &id.0, "locked", true) {
                     return Err(Error::Invalid("The clip is locked."));

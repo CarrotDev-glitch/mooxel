@@ -11,7 +11,9 @@
         </Grid.RowDefinitions>
 
         <Grid x:Name="Stage" Background="#FF101010" SizeChanged="StageSizeChanged">
-            <Image x:Name="Preview" Stretch="Uniform" />
+            <Image x:Name="Preview" Stretch="Uniform" SizeChanged="PreviewResized" />
+            <Canvas x:Name="GridLines" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Visibility="Collapsed" />
         </Grid>
 
         <Grid Grid.Row="1" Padding="12,8" ColumnSpacing="12">
@@ -20,6 +22,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -37,6 +40,8 @@
             <ToggleButton x:Name="LoopButton" Grid.Column="6" Content="Loop" Click="LoopClicked" IsTabStop="False"
                           AllowFocusOnInteraction="False" />
             <ToggleButton x:Name="TransitionsButton" Grid.Column="7" Content="Transitions" Click="TransitionsClicked"
+                          IsTabStop="False" AllowFocusOnInteraction="False" />
+            <ToggleButton x:Name="GridButton" Grid.Column="8" Content="Grid" Click="GridClicked"
                           IsTabStop="False" AllowFocusOnInteraction="False" />
             <TextBlock x:Name="Clock" Grid.Column="4" Text="0.00 / 0.00 s" VerticalAlignment="Center" />
         </Grid>

@@ -530,6 +530,16 @@ public sealed partial class MainWindow
             return;
         }
         var clip = g.Clip!;
+        // Dragged up or down onto another lane, or below the last one for a track of its own. The time is kept.
+        var lane = (int)Math.Floor((at.Y - Ruler) / Lane);
+        if (g.Kind == Drag.Clip && !clip.Locked && picked.Count <= 1 && lane >= 0 && lane != clip.Lane
+            && Math.Abs(at.Y - g.From.Y) > Lane / 2.0)
+        {
+            var onto = clips.FirstOrDefault(c => c.Lane == lane)?.Id;
+            engine.EditTimeline(onto is null ? clip.Id : clip.Id + "\n" + onto, TimelineOp.Track, 0);
+            DrawTimeline();
+            return;
+        }
         if (!g.Moved)
         {
             if (g.Leaving)

@@ -15,6 +15,21 @@ fn tree<'a>(p: &'a Project, part: &str) -> Option<&'a Value> {
 
 /// Whether the layer panel has `flag` set to `value` on the layer or a group around it.
 pub(crate) fn panel_flag(p: &Project, id: &str, flag: &str, value: bool) -> bool {
+    // An audio track is locked as a whole: by the lock on the clip its other clips were split from.
+    if flag == "locked" && value {
+        let layer = p.layer(&LayerId(id.into()));
+        if layer.and_then(|l| l.extra.get("media")).is_some_and(|m| m["kind"] == "audio") {
+            let root = p.track(&LayerId(id.into()));
+            if root != id && own_flag(p, &root, flag, value) {
+                return true;
+            }
+        }
+    }
+    own_flag(p, id, flag, value)
+}
+
+/// The flag on a layer or on a group it is in.
+fn own_flag(p: &Project, id: &str, flag: &str, value: bool) -> bool {
     let (mut at, mut depth) = (id, 0);
     while depth < 64 {
         if tree(p, "m").and_then(|m| m.get(at)?.get(flag)?.as_bool()) == Some(value) {

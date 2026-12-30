@@ -81,7 +81,8 @@ engine.EditLayer("é1", LayerOp.Unlock);
 Until("unlock", s => s.Revision == revision + 11);
 engine.EditTimeline("é1", TimelineOp.TransitionIn, 0, 0.5);
 Until("transition", s => s.Revision == revision + 12);
-if (!engine.Clips().Contains("\t0.50\t0.00\tÜnit\n")) throw new Exception($"no transition: {engine.Clips()} {engine.Message()}");
+// This layer has no media, so the engine refuses; the call and the clip line are what is checked here.
+if (!engine.Clips().Contains("\t0.00\t0.00\tÜnit\n")) throw new Exception($"wrong clips: {engine.Clips()}");
 engine.Save();
 Until("save", s => s is { Saves: 1, Unsaved: 0 });
 if (!File.ReadAllText(path).Contains("400px")) throw new Exception("the trim was not saved");

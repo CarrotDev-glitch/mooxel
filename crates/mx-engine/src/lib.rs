@@ -245,7 +245,8 @@ pub unsafe extern "C" fn mx_engine_layer(engine: *const Engine, id: *const c_cha
 
 /// `how`: 0 toggle a marker at `a`, 1 in point at `a`, 2 out point at `a`, 3 clear both, 4 move clips by `a`,
 /// 5 move keyframes from `a` to `b`, 6 delete keyframes at `a`, 7 volume `a` percent, 8 and 9 the transition at
-/// the start or end: number `a` in the list (negative removes it), `b` seconds long.
+/// the start or end: number `a` in the list (negative removes it), `b` seconds long, 10 move the first
+/// id to the track of the second, or to a track of its own without one.
 /// `ids` are layer ids with line breaks between.
 ///
 /// # Safety
@@ -465,7 +466,10 @@ mod tests {
         let opened = wait(engine, "opened", |s| s.busy == 0 && s.frame > 0);
         assert_eq!((opened.playing, opened.has_file), (0, 0));
         assert!(message(engine).starts_with("Preparing"), "{}", message(engine));
-        assert_eq!(clips(engine), "v0\t0\t0.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\t0.00\t0.00\tv0\n");
+        assert_eq!(
+            clips(engine),
+            "v0\t0\t0.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\t0.00\t0.00\tv0\n"
+        );
         // Ask only after the open state has made the proxy wait explicit.
         unsafe { mx_engine_play_pause(engine) };
         let blocked = wait(engine, "blocked", |s| s.playing == 0);
@@ -480,17 +484,29 @@ mod tests {
         // `[` at the playhead, then a dragged right edge.
         unsafe { mx_engine_trim(engine, v0.as_ptr(), 0, 0.0) };
         wait(engine, "trim", |s| s.revision == before.revision + 1 && s.frame > before.frame);
-        assert_eq!(clips(engine), "v0\t0\t1.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\t0.00\t0.00\tv0\n");
+        assert_eq!(
+            clips(engine),
+            "v0\t0\t1.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\t0.00\t0.00\tv0\n"
+        );
         unsafe { mx_engine_trim(engine, v0.as_ptr(), 5, 59.0) };
         wait(engine, "drag", |s| s.revision == before.revision + 2);
-        assert_eq!(clips(engine), "v0\t0\t1.000\t59.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\t0.00\t0.00\tv0\n");
+        assert_eq!(
+            clips(engine),
+            "v0\t0\t1.000\t59.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\t0.00\t0.00\tv0\n"
+        );
         unsafe { mx_engine_undo(engine) };
         unsafe { mx_engine_undo(engine) };
         wait(engine, "undo", |s| s.revision == before.revision + 4);
-        assert_eq!(clips(engine), "v0\t0\t0.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\t0.00\t0.00\tv0\n");
+        assert_eq!(
+            clips(engine),
+            "v0\t0\t0.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\t0.00\t0.00\tv0\n"
+        );
         unsafe { mx_engine_redo(engine) };
         wait(engine, "redo", |s| s.revision == before.revision + 5);
-        assert_eq!(clips(engine), "v0\t0\t1.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\t0.00\t0.00\tv0\n");
+        assert_eq!(
+            clips(engine),
+            "v0\t0\t1.000\t60.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\t0.00\t0.00\tv0\n"
+        );
         // What cannot be done is said, and changes nothing.
         unsafe { mx_engine_redo(engine) };
         unsafe { mx_engine_redo(engine) };
@@ -502,7 +518,10 @@ mod tests {
         let saved = wait(engine, "save", |s| s.saves == 1 && s.unsaved == 0 && s.has_file == 1);
         unsafe { mx_engine_open(engine, name.as_ptr()) };
         wait(engine, "reopened", |s| s.busy == 0 && s.revision == saved.revision + 1);
-        assert_eq!(clips(engine), "v0\t0\t1.000\t59.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\t0.00\t0.00\tv0\n");
+        assert_eq!(
+            clips(engine),
+            "v0\t0\t1.000\t59.000\t0.000\t60.000\t1\t\t0\t0\tv\t100\t0.00\t0.00\tv0\n"
+        );
         unsafe { mx_engine_free(engine) };
         std::fs::remove_dir_all(folder).unwrap();
     }

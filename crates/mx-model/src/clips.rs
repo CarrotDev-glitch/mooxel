@@ -133,6 +133,51 @@ fn rewrite_doc(p: &mut Project, undo: &mut Vec<Command>, change: impl Fn(&mut Va
     run(p, undo, writes)
 }
 
+/// Video and sound only, onto a track of the same kind with room at the clip's time.
+pub(crate) fn move_to_lane(p: &mut Project, undo: &mut Vec<Command>, id: &LayerId, onto: Option<&LayerId>) -> Result<(), Error> {
+    let locked = |p: &Project, id: &LayerId| crate::headers::panel_flag(p, &id.0, "locked", true);
+    let kind = |p: &Project, id: &LayerId| p.layer(id).and_then(|l| l.extra.get("media")).map(|m| m["kind"].clone());
+    let rows = p.rows();
+    let row = *rows.get(id).ok_or(Error::Invalid("This clip cannot change track."))?;
+    let from = p.track(id);
+    let to = onto.map(|o| p.track(o));
+    if locked(p, id) || onto.is_some_and(|o| locked(p, o)) {
+        return Err(Error::Invalid("The track is locked."));
+    }
+    if to.as_ref() == Some(&from) {
+        return Ok(());
+    }
+    if let Some(onto) = onto {
+        let own = kind(p, id).filter(|k| k == "video" || k == "audio");
+        if own.is_none() || own != kind(p, onto) {
+            return Err(Error::Invalid("Only video or sound can move to a track of its own kind."));
+        }
+        let taken = rows.iter().any(|(other, o)| {
+            other != id && p.layer(other).is_some() && Some(p.track(other)) == to && o.start < row.end - 0.001 && o.end > row.start + 0.001
+        });
+        if taken {
+            return Err(Error::Invalid("There is no room on that track."));
+        }
+    }
+    // Clips split from this one stay where they are, under the first of them.
+    let followers: Vec<LayerId> = rows
+        .keys()
+        .filter(|other| *other != id && p.layer(other).is_some() && p.track(other) == id.0)
+        .cloned()
+        .collect();
+    let root = to.map(LayerId);
+    if root.is_none() && from == id.0 && followers.is_empty() {
+        return Err(Error::Invalid("The clip already has a track of its own."));
+    }
+    if let Some(first) = followers.first() {
+        set_segment(p, undo, first, None)?;
+        for other in &followers[1..] {
+            set_segment(p, undo, other, Some(first))?;
+        }
+    }
+    set_segment(p, undo, id, root.as_ref())
+}
+
 /// Set `segOf` and `mfOp` where the editor keeps them.
 fn set_segment(p: &mut Project, undo: &mut Vec<Command>, id: &LayerId, seg_of: Option<&LayerId>) -> Result<(), Error> {
     let mut map = match p.require(id)?.extra.get("data") {

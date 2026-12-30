@@ -211,8 +211,24 @@ impl Project {
             .and_then(|l| l.extra.get("media"))
             .is_some_and(|m| m["kind"] == "video");
         let beside = self.beside(id);
-        let before = beside.iter().find(|(_, o)| (o.end - row.start).abs() < MEETS);
-        let after = beside.iter().find(|(_, o)| (o.start - row.end).abs() < MEETS);
+        // Clips meet edge to edge, or overlap where there is a transition between them.
+        let set = |id: &LayerId, key: &str| {
+            self.av_data(id)
+                .and_then(|d| d[key].as_str())
+                .is_some_and(|v| !v.is_empty() && v != "none")
+        };
+        let overlaps = |first: (&LayerId, Row), second: (&LayerId, Row)| {
+            second.1.start > first.1.start
+                && second.1.start < first.1.end
+                && second.1.end > first.1.end
+                && (set(first.0, "vTrOut") || set(second.0, "vTrIn"))
+        };
+        let before = beside
+            .iter()
+            .find(|(other, o)| (o.end - row.start).abs() < MEETS || overlaps((other, *o), (id, row)));
+        let after = beside
+            .iter()
+            .find(|(other, o)| (o.start - row.end).abs() < MEETS || overlaps((id, row), (other, *o)));
         // Past its trimmed end a looping clip would start over instead of showing what follows.
         let unloop = |id: &LayerId| {
             self.av_data(id).map(|_| {
@@ -262,16 +278,18 @@ impl Project {
                     (None, Some((other, r))) => ((other, *r), (id, row)),
                     (None, None) => return Err(Error::Invalid("Roll needs a neighbouring clip with no gap.")),
                 };
-                let cut = ra.end;
-                let low = (ra.start + LEFT).max(cut - self.spare(b, source(b)).0);
-                let high = (rb.end - LEFT).min(cut + self.spare(a, source(a)).1);
+                // With a transition the cut is the middle of the overlap, which keeps its length.
+                let half = ((ra.end - rb.start) / 2.0).max(0.0);
+                let cut = ra.end - half;
+                let low = (ra.start + LEFT + half).max(cut - self.spare(b, source(b)).0);
+                let high = (rb.end - LEFT - half).min(cut + self.spare(a, source(a)).1);
                 let to = t.min(high).max(low);
                 if (to - cut).abs() < 1e-3 {
                     return Err(Error::Invalid("Move the playhead away from the cut to roll it."));
                 }
                 let mut all: Vec<Command> = unloop(a).filter(|_| to > cut).into_iter().collect();
-                all.extend(resize(a, ra, ra.start, to));
-                all.extend(resize(b, rb, to, rb.end));
+                all.extend(resize(a, ra, ra.start, to + half));
+                all.extend(resize(b, rb, to - half, rb.end));
                 Some(Command::Batch(all))
             }
             Trim::Slip(by) => {
@@ -602,5 +620,36 @@ mod tests {
         assert_eq!(data(&session), json!({}));
         assert!(session.undo().is_ok() && session.undo().is_ok());
         assert_eq!(data(&session), json!({}));
+    }
+
+    #[test]
+    fn a_roll_keeps_the_overlap_of_a_transition() {
+        let a = json!({"vOut": "6", "vTrOut": "fade"});
+        let b = json!({"vIn": "3", "vOut": "8"});
+        let mut s = project(&[("a", 0.0, 6.0, Some(a), None), ("b", 4.0, 9.0, Some(b), Some("a"))]);
+        run(&mut s, "a", Trim::Roll(6.0));
+        assert_eq!((row(&s, "a"), row(&s, "b")), ((0.0, 7.0), (5.0, 9.0)));
+    }
+
+    #[test]
+    fn a_clip_changes_track_only_where_there_is_room() {
+        let clip = || Some(json!({}));
+        let mut s = project(&[
+            ("a", 0.0, 3.0, clip(), None),
+            ("b", 5.0, 8.0, clip(), None),
+            ("c", 2.0, 4.0, clip(), None),
+        ]);
+        let to = |id: &str, onto: Option<&str>| {
+            Command::Edit(Edit::MoveToLane {
+                id: LayerId(id.into()),
+                onto: onto.map(|o| LayerId(o.into())),
+            })
+        };
+        assert!(s.execute(to("c", Some("a"))).is_err());
+        assert!(s.execute(to("b", Some("a"))).is_ok());
+        assert_eq!(s.project().track(&id("b")), "a");
+        // The clip the others were split from leaves: they stay together.
+        assert!(s.execute(to("a", None)).is_ok());
+        assert_eq!((s.project().track(&id("a")), s.project().track(&id("b"))), ("a".into(), "b".into()));
     }
 }
