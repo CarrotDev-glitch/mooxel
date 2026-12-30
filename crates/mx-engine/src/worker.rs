@@ -201,20 +201,19 @@ fn timeline(open: &Open) -> String {
             _ => "-",
         };
         let volume = media.and_then(|m| m["data"]["vVol"].as_str()?.parse::<f64>().ok()).unwrap_or(100.0);
-        // Lengths of the transitions at the start and the end; 0 where there is none.
+        // The transitions at the start and the end as `length:id`; 0.00 where there is none.
         let transition = |kind: &str, own: &str| {
             let data = media.map(|m| &m["data"]);
-            let set = data.and_then(|d| d[kind].as_str()).is_some_and(|v| !v.is_empty() && v != "none");
+            let name = data.and_then(|d| d[kind].as_str()).filter(|v| !v.is_empty() && *v != "none");
             let number = |key: &str| data.and_then(|d| d[key].as_str()?.parse::<f64>().ok()).filter(|v| *v > 0.0);
-            if set {
-                number(own).or_else(|| number("vTrDur")).unwrap_or(0.6)
-            } else {
-                0.0
+            match name {
+                Some(name) => format!("{:.2}:{name}", number(own).or_else(|| number("vTrDur")).unwrap_or(0.6)),
+                None => "0.00".into(),
             }
         };
         let (in_length, out_length) = (transition("vTrIn", "vTrDurIn"), transition("vTrOut", "vTrDurOut"));
         format!(
-            "{id}\t{lane}\t{start:.3}\t{end:.3}\t{low:.3}\t{high:.3}\t{trims}\t{keys}\t{hidden}\t{locked}\t{kind}\t{volume:.0}\t{in_length:.2}\t{out_length:.2}\t{name}\n"
+            "{id}\t{lane}\t{start:.3}\t{end:.3}\t{low:.3}\t{high:.3}\t{trims}\t{keys}\t{hidden}\t{locked}\t{kind}\t{volume:.0}\t{in_length}\t{out_length}\t{name}\n"
         )
     };
     project.layers.iter().rev().map(line).collect()
@@ -262,6 +261,19 @@ fn ids_of(text: &str) -> Vec<LayerId> {
 /// `how` as in `mx_engine_timeline`. Returns whether anything changed.
 fn timeline_edit(open: &mut Open, ids: String, how: u32, a: f64, b: f64) -> Result<bool, Error> {
     let first = || ids_of(&ids).into_iter().next().ok_or(Error::Invalid("Select a clip first."));
+    // A transition is worked out from the clips and their files, like a trim.
+    if how == 8 || how == 9 {
+        let name = (a >= 0.0).then(|| mx_render::transition::IDS.get(a as usize).copied()).flatten();
+        let length = b.clamp(0.1, 3.0);
+        let project = open.session.project();
+        let source = |layer: &LayerId| open.media.duration(layer);
+        let Some(command) = project.transition(&first()?, how == 9, name, length, &source)? else {
+            return Ok(false);
+        };
+        open.session.execute(command)?;
+        open.versions.edit();
+        return Ok(true);
+    }
     let (mark_in, mark_out) = open.session.project().in_out();
     let edit = match how {
         0 => Edit::Marker { at: a },
@@ -298,20 +310,6 @@ fn timeline_edit(open: &mut Open, ids: String, how: u32, a: f64, b: f64) -> Resu
                 id,
                 key: "vVol".into(),
                 value: Some(format!("{}", a.clamp(0.0, 100.0).round())),
-            }
-        }
-        8 | 9 => {
-            let ids_ = mx_render::transition::IDS;
-            let name = if a < 0.0 {
-                None
-            } else {
-                ids_.get(a as usize).map(|n| n.to_string())
-            };
-            Edit::Transition {
-                id: first()?,
-                out: how == 9,
-                name,
-                length: b.clamp(0.1, 3.0),
             }
         }
         10 => Edit::MoveToLane {

@@ -145,7 +145,7 @@ impl Project {
     }
 
     /// Spare footage before and after a clip, in timeline seconds. Without a file it is endless.
-    fn spare(&self, id: &LayerId, source: Option<f64>) -> (f64, f64) {
+    pub(crate) fn spare(&self, id: &LayerId, source: Option<f64>) -> (f64, f64) {
         let Some(data) = self.av_data(id) else {
             return (f64::INFINITY, f64::INFINITY);
         };
@@ -167,7 +167,7 @@ impl Project {
         Ok(command)
     }
 
-    fn touches_locked(&self, command: &Command) -> bool {
+    pub(crate) fn touches_locked(&self, command: &Command) -> bool {
         match command {
             Command::Batch(all) => all.iter().any(|c| self.touches_locked(c)),
             Command::Edit(
@@ -602,24 +602,26 @@ mod tests {
     }
 
     #[test]
-    fn a_transition_is_set_removed_and_undone() {
-        let mut session = project(&[("a", 0.0, 4.0, Some(json!({})), None)]);
-        let id = LayerId("a".into());
-        let set = |name: Option<&str>| {
-            Command::Edit(crate::Edit::Transition {
-                id: LayerId("a".into()),
-                out: false,
-                name: name.map(Into::into),
-                length: 0.5,
-            })
+    fn a_transition_overlaps_the_two_clips_and_comes_off_again() {
+        let mut s = project(&[
+            ("a", 0.0, 4.0, Some(json!({"vIn": "1", "vOut": "5"})), None),
+            ("b", 4.0, 8.0, Some(json!({"vIn": "2", "vOut": "6"})), None),
+        ]);
+        let source = |_: &LayerId| Some(20.0);
+        let run = |s: &mut Session, name: Option<&str>| {
+            let command = s.project().transition(&id("a"), true, name, 1.0, &source).unwrap();
+            s.execute(command.unwrap()).unwrap();
         };
-        let data = |s: &Session| s.project().require(&id).unwrap().extra["media"]["data"].clone();
-        assert!(session.execute(set(Some("fade"))).is_ok());
-        assert_eq!(data(&session), json!({"vTrIn": "fade", "vTrDurIn": "0.50"}));
-        assert!(session.execute(set(None)).is_ok());
-        assert_eq!(data(&session), json!({}));
-        assert!(session.undo().is_ok() && session.undo().is_ok());
-        assert_eq!(data(&session), json!({}));
+        run(&mut s, Some("fade"));
+        assert_eq!((row(&s, "a"), row(&s, "b")), ((0.0, 4.5), (3.5, 8.0)));
+        assert_eq!(s.project().av_data(&id("b")).unwrap()["vTrIn"], "fade");
+        // A longer one replaces it, measured from the same cut.
+        let command = s.project().transition(&id("b"), false, Some("fade"), 2.0, &source).unwrap();
+        s.execute(command.unwrap()).unwrap();
+        assert_eq!((row(&s, "a"), row(&s, "b")), ((0.0, 5.0), (3.0, 8.0)));
+        run(&mut s, None);
+        assert_eq!((row(&s, "a"), row(&s, "b")), ((0.0, 4.0), (4.0, 8.0)));
+        assert!(s.project().av_data(&id("b")).unwrap().get("vTrIn").is_none());
     }
 
     #[test]

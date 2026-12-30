@@ -12,6 +12,7 @@ mod project;
 pub mod sample;
 mod store;
 mod timeline;
+mod transitions;
 mod types;
 mod view;
 pub use command::{Command, Error};

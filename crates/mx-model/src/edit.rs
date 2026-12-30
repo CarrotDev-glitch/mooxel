@@ -53,13 +53,6 @@ pub enum Edit {
         id: LayerId,
         onto: Option<LayerId>,
     },
-    /// The transition at the start of a clip, or at its end with `out`. `None` removes it.
-    Transition {
-        id: LayerId,
-        out: bool,
-        name: Option<String>,
-        length: f64,
-    },
     /// Trim a clip to a new range on the timeline, keeping its footage in step. `source` is the length of its
     /// file in seconds, where known.
     ClipRange {
@@ -527,14 +520,6 @@ impl Edit {
             Edit::MoveToLane { id, onto } => {
                 crate::clips::move_to_lane(p, undo, id, onto.as_ref())?;
                 Vec::new()
-            }
-            Edit::Transition { id, out, name, length } => {
-                if headers::panel_flag(p, &id.0, "locked", true) {
-                    return Err(Error::Invalid("The clip is locked."));
-                }
-                let (kind, duration) = if *out { ("vTrOut", "vTrDurOut") } else { ("vTrIn", "vTrDurIn") };
-                let length = name.as_ref().map(|_| format!("{length:.2}"));
-                media_data(p, id, &[(kind, name.clone()), (duration, length)])?
             }
             Edit::ClipRange { id, start, end, source } => clip_range(p, id, Row { start: *start, end: *end }, *source)?,
             Edit::ClipShift { id, by, keys } => clip_shift(p, id, *by, *keys)?,

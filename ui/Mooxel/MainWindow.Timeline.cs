@@ -280,6 +280,10 @@ public sealed partial class MainWindow
     private void TimelinePressed(object sender, PointerRoutedEventArgs e)
     {
         var point = e.GetCurrentPoint(Timeline);
+        if (PressTransition(point.Position))
+        {
+            return;
+        }
         if (duration <= 0 || Timeline.ActualWidth <= 0 || !point.Properties.IsLeftButtonPressed)
         {
             return;

@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
 
 namespace Mooxel;
 
@@ -34,10 +36,13 @@ public sealed partial class MainWindow
         TransitionPanel.Visibility = TransitionsButton.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    /// <summary>The box drawn over a cut: the clip that carries the transition, and which of its ends.</summary>
+    private readonly List<(Rect Box, string Clip, bool AtEnd)> chips = new();
+    private (string Clip, bool AtEnd)? chosenTransition;
+
     private void SetTransition(Clip clip, bool atEnd, int number)
     {
         var length = double.IsNaN(TransitionLength.Value) ? 0.6 : TransitionLength.Value;
-        length = Math.Min(length, Math.Max(0.1, clip.End - clip.Start));
         engine.EditTimeline(clip.Id, atEnd ? TimelineOp.TransitionOut : TimelineOp.TransitionIn, number, length);
     }
 
@@ -47,10 +52,16 @@ public sealed partial class MainWindow
 
     private void ApplyToSelected(int number)
     {
+        // A chosen box wins over the selected clip.
+        if (chosenTransition is var (id, atEnd) && clips.FirstOrDefault(c => c.Id == id) is { } held)
+        {
+            SetTransition(held, atEnd, number);
+            return;
+        }
         var clip = clips.FirstOrDefault(c => c.Id == selected);
         if (clip is null)
         {
-            Note.Text = "Select a clip first.";
+            Note.Text = "Select a clip next to a cut first.";
             return;
         }
         SetTransition(clip, engine.Status().Time > (clip.Start + clip.End) / 2, number);
@@ -58,20 +69,34 @@ public sealed partial class MainWindow
 
     private void RemoveTransitions(object sender, RoutedEventArgs e)
     {
-        var clip = clips.FirstOrDefault(c => c.Id == selected);
-        if (clip is null)
+        if (!RemoveChosenTransition())
         {
-            Note.Text = "Select a clip first.";
-            return;
+            Note.Text = "Click a transition on the timeline first.";
         }
-        if (clip.TrIn > 0)
+    }
+
+    private bool RemoveChosenTransition()
+    {
+        if (chosenTransition is not var (id, atEnd) || clips.FirstOrDefault(c => c.Id == id) is not { } clip)
         {
-            SetTransition(clip, false, -1);
+            return false;
         }
-        if (clip.TrOut > 0)
+        chosenTransition = null;
+        SetTransition(clip, atEnd, -1);
+        return true;
+    }
+
+    private bool PressTransition(Point at)
+    {
+        var hit = chips.LastOrDefault(c => c.Box.Contains(at));
+        chosenTransition = hit.Clip is null ? null : (hit.Clip, hit.AtEnd);
+        if (hit.Clip is null)
         {
-            SetTransition(clip, true, -1);
+            return false;
         }
+        Note.Text = "Transition chosen: Delete removes it, a name in the list replaces it.";
+        DrawTimeline();
+        return true;
     }
 
     private void TransitionDragStarting(object sender, DragItemsStartingEventArgs e)
@@ -102,21 +127,55 @@ public sealed partial class MainWindow
         dragged = null;
     }
 
-    private void DrawTransition(Clip clip, double from, double length, double top)
+    /// <summary>One box per transition, across the overlap of its two clips and over both their lanes.</summary>
+    private void DrawTransitions()
     {
-        if (length <= 0)
+        chips.Clear();
+        foreach (var clip in clips)
+        {
+            DrawTransition(clip, clip.TransitionIn, false);
+            DrawTransition(clip, clip.TransitionOut, true);
+        }
+    }
+
+    private void DrawTransition(Clip clip, string value, bool atEnd)
+    {
+        var parts = value.Split(':', 2);
+        if (parts.Length < 2 || !double.TryParse(parts[0], CultureInfo.InvariantCulture, out var length))
         {
             return;
         }
-        var mark = new Rectangle
+        var (from, to) = atEnd ? (clip.End - length, clip.End) : (clip.Start, clip.Start + length);
+        // The other clip of the cut overlaps this end, or meets it. A black fade has none.
+        var other = parts[1].StartsWith("black") ? null : clips.FirstOrDefault(c => c.Id != clip.Id && c.Kind == clip.Kind
+            && (atEnd ? c.Start > clip.Start && c.Start < clip.End + 0.06 && c.End > clip.End
+                      : c.Start < clip.Start && c.End > clip.Start - 0.06 && c.End < clip.End));
+        if (other is not null)
         {
-            Width = Math.Max(2, Math.Min(length, clip.End - clip.Start) * Scale),
-            Height = 6,
-            Fill = new SolidColorBrush(Microsoft.UI.Colors.Orange),
+            var (a, b) = atEnd ? (other.Start, clip.End) : (clip.Start, other.End);
+            if (b - a > 0.02)
+            {
+                (from, to) = (a, b);
+            }
+        }
+        var first = Math.Min(clip.Lane, other?.Lane ?? clip.Lane);
+        var last = Math.Max(clip.Lane, other?.Lane ?? clip.Lane);
+        var box = new Rect(X(from), Ruler + first * Lane + 8, Math.Max(10, (to - from) * Scale),
+            (last - first + 1) * Lane - 16);
+        var chip = new Border
+        {
+            Width = box.Width,
+            Height = box.Height,
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(190, 0xE0, 0x8A, 0x20)),
+            BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.White),
+            BorderThickness = new Thickness(chosenTransition == (clip.Id, atEnd) ? 2 : 0),
+            CornerRadius = new CornerRadius(3),
             IsHitTestVisible = false,
+            Child = new TextBlock { Text = parts[1], FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis },
         };
-        Canvas.SetLeft(mark, X(from));
-        Canvas.SetTop(mark, top);
-        Timeline.Children.Add(mark);
+        Canvas.SetLeft(chip, box.X);
+        Canvas.SetTop(chip, box.Y);
+        Timeline.Children.Add(chip);
+        chips.Add((box, clip.Id, atEnd));
     }
 }

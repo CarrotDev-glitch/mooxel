@@ -244,7 +244,7 @@ pub unsafe extern "C" fn mx_engine_layer(engine: *const Engine, id: *const c_cha
 }
 
 /// `how`: 0 toggle a marker at `a`, 1 in point at `a`, 2 out point at `a`, 3 clear both, 4 move clips by `a`,
-/// 5 move keyframes from `a` to `b`, 6 delete keyframes at `a`, 7 volume `a` percent, 8 and 9 the transition at
+/// 5 move keyframes from `a` to `b`, 6 delete keyframes at `a`, 7 volume `a` percent, 8 and 9 the transition at the cut at
 /// the start or end: number `a` in the list (negative removes it), `b` seconds long, 10 move the first
 /// id to the track of the second, or to a track of its own without one.
 /// `ids` are layer ids with line breaks between.

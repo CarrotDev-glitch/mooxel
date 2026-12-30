@@ -1,3 +1,13 @@
+# Latest: transitions overlap both clips, as in the HTML editor (29 December 2026)
+
+- `Project::transition` (`mx-model/src/transitions.rs`) follows `addTransition`, `trPlan`, `trUnwind` and the black
+  fades. Video clips only, on any layer. `Edit::Transition` is gone.
+- The window draws a box over the cut. Click it, then Delete removes it and a name replaces it.
+- Playback timing was compared with `applyFx`: same start, end, default length and easing. Not changed.
+- Checked on Linux: model and engine tests, clippy, EngineCheck. WinUI code NOT compiled or run.
+
+---
+
 # Latest: grid, track moves, roll and slide over transitions, audio track locks (29 December 2026)
 
 - Grid: a 12 by 6 guide over the picture. No snap to it, since nothing can be dragged on the picture yet.
